@@ -171,7 +171,9 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _previewStage = _host.CreateModelPreviewStage("PreviewStage", 10, 640, 576, 2f * MathF.Atan(128f / 512f) * (180f / MathF.PI), 0.05f, 4096f / MapConversion.UnitsPerMetre, _itemOverlay, "stage");
 
         BindOverlayAtlas(_systemOverlay, "labels", "hud_labels");
-        _systemBox = new SystemBoxPresenter(_systemOverlay, VisibleLines, PixelAspect);
+        _systemBox = new SystemBoxPresenter(_systemOverlay, 240f, PixelAspect);
+
+        BindOverlayAtlas(_minimapOverlay, "cursor", "hud_cursor");
 
         BindOverlayAtlas(_menuOverlay, "labels", "hud_labels");
         BindOverlayAtlas(_menuOverlay, "cursor", "hud_cursor");
@@ -817,6 +819,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _door = null;
         _arrival = (dx, dz, facing, destLevel);
         LoadRoom(destZone, destMap);
+        _field.SetScreenFade(ScreenFadeMode.Subtract, 1f, -8f / 255f / 2f);
     }
     void IFieldHost.OpenGameOverLoad() { _field.ClearScreenPictures(); _menu.OpenLoad(); }
     void IFieldHost.EnterPlayerControl()

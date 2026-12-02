@@ -358,7 +358,7 @@ public sealed class ItemMenuPresenter
         }
 
         void Pointer(float x, float y) =>
-            layer.Sprite("cursor", 0, 0, 24, 24, x, y, 24, 24);
+            layer.Sprite("cursor", 31, 44, 17, 20, x, y, 17, 20);
 
         layer.Pin(OverlayPin.Right);
         if (_mode == Mode.Slots)

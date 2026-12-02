@@ -122,6 +122,7 @@ public partial class FullGameValidation : Node
             if (title != null && _frame > 40 && _frame % 15 == 0) Tap("ps_circle");
             if (field != null)
             {
+                ((IFieldEventHost)field).ShowHud(true);
                 field.LoadRoom(3, 0, resume: true);
                 if (field.Player is { } p) p.Visible = true;
                 field.Battle?.SetWeapon("slot:0", 1);
@@ -173,11 +174,12 @@ public partial class FullGameValidation : Node
                 bool paused = field.Battle?.Paused == true;
                 var sphereTarget = field.Battle?.SphereTarget;
                 float glow = field.Player?.Glow ?? 0f;
-                GD.Print($"FULL_E2E_SPHERE: paused={paused} target={sphereTarget?.Actor.Id ?? "null"} glow={glow:F2}");
+                GD.Print($"FULL_E2E_SPHERE: paused={paused} target={sphereTarget?.Actor.Id ?? "null"} glow={glow:F2} box='{((IFieldMenuHost)field).SystemBoxText.Replace("\n", " | ")}'");
                 Capture("01_combat_sphere");
                 if (!paused || sphereTarget == null) { Fail($"Attack sphere failed! paused={paused}"); return; }
                 Tap("ps_circle");
             }
+            if (elapsed == 48) Capture("01b_combat_limb_select");
             if (elapsed == 50) Tap("ps_circle");
             if (elapsed == 160)
             {

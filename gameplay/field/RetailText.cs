@@ -45,7 +45,7 @@ public static class RetailText
             tokens[i] = new RetailTextToken(
                 t["offset"]?.GetValue<int>() ?? 0,
                 t["slot"]?.GetValue<int>() ?? 0,
-                t["kind"]?.GetValue<string>() ?? "");
+                (t["kind"] ?? t["type"])?.GetValue<string>() ?? "");
         }
         return Fill(text, tokens, strings, numbers);
     }

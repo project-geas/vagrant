@@ -2565,12 +2565,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         {
             string id = swing.Group.ToString();
             if (!_field.HasActor(id)) return;
-            float angle = swing.Angle * MathF.Tau / 4096f;
-            var angles = swing.Axis == "y" ? new Vector3(0, -angle, 0)
-                : swing.Axis == "x" ? new Vector3(angle, 0, 0)
-                : new Vector3(0, 0, -angle);
-            _field.PresentCommand(default, new ActorReshape(id, angles, false, 0, null, 0), _ => { });
-            _field.ApplyActorBody(id);
+            float deg = swing.Angle * 360f / 4096f;
+            var rotDeg = swing.Axis == "y" ? new Vector3(0, -deg, 0)
+                : swing.Axis == "x" ? new Vector3(deg, 0, 0)
+                : new Vector3(0, 0, -deg);
+            _field.SetActorTransform(id, _field.ActorPosition(id), rotDeg, Vector3.One);
         });
     }
 
@@ -2585,10 +2584,10 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             {
                 string id = group.ToString();
                 if (!_field.HasActor(id)) return;
-                float unit = MathF.Tau / 4096f;
-                _field.SetActorPosition(id, Vector3.Transform(position, FieldActor.RetailSpaceMatrix));
-                _field.PresentCommand(default, new ActorReshape(id, new Vector3(rotation.X * unit, -rotation.Y * unit, -rotation.Z * unit), false, 0, null, 0), _ => { });
-                _field.ApplyActorBody(id);
+                float deg = 360f / 4096f;
+                var pos = Vector3.Transform(position, FieldActor.RetailSpaceMatrix);
+                var rotDeg = new Vector3(rotation.X * deg, -rotation.Y * deg, -rotation.Z * deg);
+                _field.SetActorTransform(id, pos, rotDeg, Vector3.One);
             });
     }
 

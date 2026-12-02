@@ -22,6 +22,8 @@ public sealed class HudLetteringLayout
         _kerning = kerning;
     }
 
+    private const int SpaceAdvance = 4;
+
     /// <summary>Appends positioned glyphs for <paramref name="text"/> starting at (<paramref name="x"/>, <paramref name="y"/>) and returns the final X.</summary>
     public float Layout(string text, float x, float y, Rgba32 tint, ICollection<OverlayGlyph> destination)
     {
@@ -30,7 +32,7 @@ public sealed class HudLetteringLayout
             int c = text[k] - 32;
             if (c < 0 || c >= _widths.Length) continue;
             int width = _widths[c];
-            if (width == 0) continue;
+            if (width == 0) { if (text[k] == ' ') x += SpaceAdvance; continue; }
             int column = _columns[c];
             destination.Add(new OverlayGlyph(column & 0xFE, 76 + (column & 1) * 10, width, 10, x, y, tint));
             x += width - Kerning(text, k);
@@ -47,7 +49,7 @@ public sealed class HudLetteringLayout
             int c = text[k] - 32;
             if (c < 0 || c >= _widths.Length) continue;
             int width = _widths[c];
-            if (width == 0) continue;
+            if (width == 0) { if (text[k] == ' ') x += SpaceAdvance; continue; }
             int column = _columns[c];
             layer.Sprite(atlasId, column & 0xFE, 76 + (column & 1) * 10, width, 10, x, y, width, 10, colour);
             x += width - Kerning(text, k);
@@ -62,7 +64,8 @@ public sealed class HudLetteringLayout
         for (int k = 0; k < text.Length; k++)
         {
             int c = text[k] - 32;
-            if (c < 0 || c >= _widths.Length || _widths[c] == 0) continue;
+            if (c < 0 || c >= _widths.Length) continue;
+            if (_widths[c] == 0) { if (text[k] == ' ') width += SpaceAdvance; continue; }
             width += _widths[c] - Kerning(text, k);
         }
         return width;

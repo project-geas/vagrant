@@ -2254,7 +2254,14 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     void IFieldBattleHost<FieldActor>.SetStatusText(string text, bool visible) { }
     void IFieldBattleHost<FieldActor>.SetHudOverlayVisible(bool visible) { if (!visible) _battleHudOverlay.ClearLayer("battle_hud"); }
     void IFieldBattleHost<FieldActor>.SetActorsFrozen(bool frozen) { foreach (var id in Actors.Keys) _field.SetActorAnimationSpeed(id, frozen ? 0f : 1f); }
-    void IFieldBattleHost<FieldActor>.DimRoom(bool dim) => _field.SetRoomDim(dim, _crates.All.Select(c => c.Id));
+    void IFieldBattleHost<FieldActor>.DimRoom(bool dim)
+    {
+        var keepLit = new List<string>(Actors.Count + _crates.All.Count);
+        keepLit.AddRange(Actors.Keys);
+        foreach (var c in _crates.All) keepLit.Add(c.Id);
+        _field.SetFieldLight(dim ? new Rgba32(135, 140, 191, 255) : new Rgba32(255, 255, 255, 255), keepLit);
+        if (!dim) foreach (var (target, palette) in _palettes.All) ShowPalette(target, palette);
+    }
     void IFieldBattleHost<FieldActor>.LightCrate(string? id, float pulse)
     {
         if (_litCrate != null && _litCrate != id && _field.HasActor(_litCrate))

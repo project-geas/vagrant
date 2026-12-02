@@ -386,8 +386,9 @@ public sealed class MapCanvasPresenter
         string roomName = state.Chosen >= 0 && state.Chosen < rooms.Count ? rooms[state.Chosen].Name : "";
         if (roomName.Length > 0)
         {
-            if (systemFont != null) systemFont.Draw(layer, "system_font", roomName, 65, 160 + -state.UiSlide / 2f + 3);
-            else layer.Text("system", roomName, 65, 160 + -state.UiSlide / 2f + 15, 12, White);
+            float nameY = 200f - state.UiSlide / 2f;
+            if (systemFont != null) systemFont.Draw(layer, "system_font", roomName, 160f, nameY, centerAlign: true);
+            else layer.Text("system", roomName, 160f, nameY + 12f, 12, White, centerAlign: true);
         }
     }
 

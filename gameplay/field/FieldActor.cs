@@ -156,7 +156,7 @@ public class FieldActor : IBattleActor, IEffectActor
     private ActorClip MakeClip(string clip, int blendFrames, int skipFrames, bool once, bool queue) =>
         new(Id, clip, queue, once ? false : null, blendFrames >= 2 ? blendFrames / 30f : 0, skipFrames > 0 ? skipFrames / EventConversion.FramesPerSecond : 0);
 
-    public string AssignedClip { get; private set; } = "";
+    public string AssignedClip { get; set; } = "";
 
     public bool Animate(string clip, int blendFrames, int skipFrames = 0, bool once = false)
     {

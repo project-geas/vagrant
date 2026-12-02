@@ -3,6 +3,7 @@ using System;
 using System.Numerics;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
+using Wol.Games.Vagrant.Installation;
 
 namespace Wol.Games.Vagrant.Field;
 
@@ -54,7 +55,8 @@ public sealed class MemoryCardPresenter
         MemoryCardSlotSummary?[] files,
         bool hasBackdrop,
         string emptyLabel,
-        string newSaveLabel)
+        string newSaveLabel,
+        DialogueConversion.FontSheet? systemFont = null)
     {
         layer.Clear();
         if (!state.Open) return;
@@ -75,8 +77,8 @@ public sealed class MemoryCardPresenter
             layer.Pin(e.File >= 0 ? OverlayPin.Center : id is 3 or 4 ? OverlayPin.Left : OverlayPin.Right);
             layer.Rect(e.X + 2, e.Y + 2, e.Width, e.Height, Shadow);
             layer.Gradient(e.X, e.Y, e.Width, e.Height, BarColour(8 - e.Outer, e.Inner), BarColour(e.Outer, e.Inner));
-            Print(layer, e.Text, e.X + 6, e.Y, White);
-            if (e.File >= 0) ComposeFile(layer, state, e, files[e.File], emptyLabel, newSaveLabel);
+            Print(layer, e.Text, e.X + 6, e.Y, White, systemFont);
+            if (e.File >= 0) ComposeFile(layer, state, e, files[e.File], emptyLabel, newSaveLabel, systemFont);
         }
 
         layer.Pin(OverlayPin.Stretch);
@@ -96,15 +98,17 @@ public sealed class MemoryCardPresenter
         }
 
         layer.Pin(OverlayPin.Left);
-        Print(layer, state.Message, 16, 192, White);
+        Print(layer, state.Message, 16, 192, White, systemFont);
     }
 
-    private static void Print(OverlayLayer layer, string text, float x, float y, Rgba32 colour)
+    private static void Print(OverlayLayer layer, string text, float x, float y, Rgba32 colour, DialogueConversion.FontSheet? systemFont)
     {
         if (text.Length == 0) return;
         var lines = text.Split('\n');
+        var tint = new Vector4(colour.Red / 255f, colour.Green / 255f, colour.Blue / 255f, colour.Alpha / 255f);
         for (int i = 0; i < lines.Length; i++)
-            layer.Text("system", lines[i], x, y + 12 + 13 * i, 12, colour);
+            if (systemFont != null) systemFont.Draw(layer, "system_font", lines[i], x, y + 13 * i, tint);
+            else layer.Text("system", lines[i], x, y + 12 + 13 * i, 12, colour);
     }
 
     private static void Digits(OverlayLayer layer, int value, int places, float x, float y)
@@ -113,7 +117,7 @@ public sealed class MemoryCardPresenter
             layer.Sprite("digits", value / divisor % 10 * 6, 0, 6, 10, x, y, 6, 10);
     }
 
-    private static void ComposeFile(OverlayLayer layer, MemoryCardState state, MemoryCardElement e, MemoryCardSlotSummary? save, string emptyLabel, string newSaveLabel)
+    private static void ComposeFile(OverlayLayer layer, MemoryCardState state, MemoryCardElement e, MemoryCardSlotSummary? save, string emptyLabel, string newSaveLabel, DialogueConversion.FontSheet? systemFont)
     {
         float x = e.X, y = e.Y;
         int location = save == null ? state.Saving ? -1 : -5 : save.Location - 1;
@@ -126,10 +130,10 @@ public sealed class MemoryCardPresenter
         Digits(layer, e.File + 1, 2, x - 9, y);
         if (save == null)
         {
-            Print(layer, state.Saving ? newSaveLabel : emptyLabel, x + 6, y + 10, state.Saving ? White : Dim);
+            Print(layer, state.Saving ? newSaveLabel : emptyLabel, x + 6, y + 10, state.Saving ? White : Dim, systemFont);
             return;
         }
-        Print(layer, save.LocationName, x + 6, y + 4, White);
+        Print(layer, save.LocationName, x + 6, y + 4, White, systemFont);
         float line = y + 4;
         layer.Sprite("words", 224, 120, 17, 8, 172, line, 17, 8);
         layer.Sprite("digits", 248, 8, 3, 8, 189, line, 3, 8);
@@ -226,6 +230,7 @@ public sealed class MemoryCardController<TSave> where TSave : class
     public Action<int>? Sound;
     public TSave? Loaded { get; private set; }
     public TSave? SaveData;
+    private readonly DialogueConversion.FontSheet? _systemFont;
 
     public MemoryCardController(
         IScreenOverlay overlay,
@@ -233,7 +238,8 @@ public sealed class MemoryCardController<TSave> where TSave : class
         System.Text.Json.Nodes.JsonArray? strings,
         bool hasBackdrop,
         Func<int, int, Func<int, string>, (int Generation, MemoryCardSlotSummary Summary, TSave Raw)?> readSlot,
-        Func<int, int, int, TSave?, bool>? writeSlot = null)
+        Func<int, int, int, TSave?, bool>? writeSlot = null,
+        DialogueConversion.FontSheet? systemFont = null)
     {
         _overlay = overlay;
         _glowOverlay = glowOverlay;
@@ -241,6 +247,7 @@ public sealed class MemoryCardController<TSave> where TSave : class
         _hasBackdrop = hasBackdrop;
         _readSlot = readSlot;
         _writeSlot = writeSlot;
+        _systemFont = systemFont;
     }
 
     public bool Open => _state.Open;
@@ -304,7 +311,7 @@ public sealed class MemoryCardController<TSave> where TSave : class
 
     private void Redraw()
     {
-        _presenter.Compose(_layer, _state, _summaries, _hasBackdrop, Text(19), Text(20));
+        _presenter.Compose(_layer, _state, _summaries, _hasBackdrop, Text(19), Text(20), _systemFont);
         if (_state.FadeAlpha > 0f)
         {
             _layer.Pin(OverlayPin.Stretch);

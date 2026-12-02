@@ -2,8 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using System.Text;
 using System.Text.Json.Nodes;
+using Wol.Engine.Display;
 using Wol.Engine.Imaging;
 
 namespace Wol.Games.Vagrant.Installation;
@@ -284,5 +286,53 @@ public sealed class DialogueConversion
             }
         }
         throw new InvalidDataException("A retail string is not terminated.");
+    }
+
+    /// <summary>Draws retail bitmap glyphs exported by <see cref="Export"/> or <see cref="ExportPlain"/> onto an <see cref="OverlayLayer"/>.</summary>
+    public sealed class FontSheet
+    {
+        public readonly record struct Glyph(int X, int Y, int W, int H, int Advance);
+        private readonly Dictionary<char, Glyph> _glyphs = new();
+
+        public FontSheet(JsonObject definition)
+        {
+            if (definition["glyphs"] is not JsonObject glyphs) return;
+            foreach (var (key, node) in glyphs)
+            {
+                if (!int.TryParse(key, out int code) || node is not JsonObject g) continue;
+                if (g["rect"] is not JsonArray r || r.Count < 4) continue;
+                int adv = g["advance"]?.GetValue<int>() ?? 6;
+                _glyphs[(char)code] = new Glyph(
+                    r[0]?.GetValue<int>() ?? 0, r[1]?.GetValue<int>() ?? 0,
+                    r[2]?.GetValue<int>() ?? Cell, r[3]?.GetValue<int>() ?? Cell, adv);
+            }
+        }
+
+        public float Measure(string text)
+        {
+            float w = 0f;
+            foreach (char c in text)
+            {
+                if (c == HairSpace) { w += 1f; continue; }
+                w += _glyphs.TryGetValue(c, out var g) ? g.Advance : 6f;
+            }
+            return w;
+        }
+
+        public void Draw(OverlayLayer layer, string atlasId, string text, float x, float y, Vector4? tint = null, bool centerAlign = false, bool rightAlign = false, float scale = 1f)
+        {
+            if (text.Length == 0) return;
+            float cx = centerAlign ? MathF.Floor(x - Measure(text) * scale * 0.5f)
+                     : rightAlign ? MathF.Floor(x - Measure(text) * scale)
+                     : x;
+            foreach (char c in text)
+            {
+                if (c == HairSpace) { cx += scale; continue; }
+                if (!_glyphs.TryGetValue(c, out var g)) { cx += 6f * scale; continue; }
+                if (c != ' ')
+                    layer.Sprite(atlasId, g.X, g.Y, g.W, g.H, cx, y, g.W * scale, g.H * scale, tint);
+                cx += g.Advance * scale;
+            }
+        }
     }
 }

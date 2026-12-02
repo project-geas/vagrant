@@ -96,19 +96,19 @@ public sealed class MinimapState
 
     public int DrawnRedShade => 128 - (int)(Math.Sin(Pulse * 256 * Math.Tau / 4096) * 4096) / 64;
 
-    /// <summary>Computes the 5 border corner colours (quarter-strength additive) for the minimap frame.</summary>
+    /// <summary>Computes the 5 border corner colours for the minimap frame.</summary>
     public Rgba32[] FrameColours()
     {
         if (Drawn)
         {
             int shade = DrawnRedShade;
-            static Rgba32 Red(int r) => new((byte)(Math.Clamp(r, 0, 255) / 4), 0, 0, 255);
+            static Rgba32 Red(int r) => new((byte)Math.Clamp(r, 0, 255), 0, 0, 200);
             return new[] { Red(shade), Red(shade + 32), Red(shade + 63), Red(shade + 32), Red(shade) };
         }
         return new[]
         {
-            new Rgba32(0, 32, 0, 255), new Rgba32(0, 48, 0, 255), new Rgba32(0, 63, 0, 255),
-            new Rgba32(0, 48, 0, 255), new Rgba32(0, 32, 0, 255),
+            new Rgba32(0, 96, 0, 200), new Rgba32(0, 144, 0, 200), new Rgba32(0, 192, 0, 200),
+            new Rgba32(0, 144, 0, 200), new Rgba32(0, 96, 0, 200),
         };
     }
 
@@ -124,24 +124,89 @@ public sealed class MinimapState
         return new Vector2(MathF.Floor(screen.X) - AreaX + 0.5f, MathF.Floor(screen.Y) - AreaY + 0.5f);
     }
 
-    /// <summary>Composes the minimap rooms, floor polygons, outlines, and markers into an <see cref="OverlayLayer"/> in local area coordinates (96×64).</summary>
+    /// <summary>Composes the minimap rooms, floor polygons, outlines, and markers into an <see cref="OverlayLayer"/> pinned to the right edge inside the 96×64 minimap box.</summary>
     public void ComposeArea(OverlayLayer layer, IReadOnlyList<MinimapRoomData> rooms, int entered, Func<int, bool> isFlagOpen, string cursorAtlasId)
     {
         layer.Clear();
         if (Slide <= 0 || rooms.Count == 0) return;
-        layer.Pin(OverlayPin.Stretch);
+        layer.Pin(OverlayPin.Right);
+        const float MinX = AreaX, MinY = AreaY, MaxX = AreaX + AreaWidth, MaxY = AreaY + AreaHeight;
+        var offset = new Vector2(AreaX, AreaY);
+
+        static bool ClipLine(ref Vector2 a, ref Vector2 b)
+        {
+            float t0 = 0f, t1 = 1f;
+            float dx = b.X - a.X, dy = b.Y - a.Y;
+            static bool Clip(float p, float q, ref float t0, ref float t1)
+            {
+                if (MathF.Abs(p) < 1e-6f) return q >= 0f;
+                float r = q / p;
+                if (p < 0f) { if (r > t1) return false; if (r > t0) t0 = r; }
+                else { if (r < t0) return false; if (r < t1) t1 = r; }
+                return true;
+            }
+            if (!Clip(-dx, a.X - MinX, ref t0, ref t1)) return false;
+            if (!Clip(dx, MaxX - a.X, ref t0, ref t1)) return false;
+            if (!Clip(-dy, a.Y - MinY, ref t0, ref t1)) return false;
+            if (!Clip(dy, MaxY - a.Y, ref t0, ref t1)) return false;
+            var na = new Vector2(a.X + t0 * dx, a.Y + t0 * dy);
+            var nb = new Vector2(a.X + t1 * dx, a.Y + t1 * dy);
+            a = na; b = nb;
+            return true;
+        }
+
+        static void EmitClippedTriangle(OverlayLayer target, Vector2 p0, Vector2 p1, Vector2 p2, Rgba32 colour)
+        {
+            var poly = new List<Vector2>(8) { p0, p1, p2 };
+            static List<Vector2> ClipEdge(List<Vector2> input, Func<Vector2, float> dist)
+            {
+                var output = new List<Vector2>(input.Count + 1);
+                for (int i = 0; i < input.Count; i++)
+                {
+                    var cur = input[i];
+                    var nxt = input[(i + 1) % input.Count];
+                    float dc = dist(cur), dn = dist(nxt);
+                    if (dc >= 0f) output.Add(cur);
+                    if ((dc >= 0f) != (dn >= 0f))
+                        output.Add(cur + (nxt - cur) * (dc / (dc - dn)));
+                }
+                return output;
+            }
+            poly = ClipEdge(poly, p => p.X - MinX);
+            if (poly.Count < 3) return;
+            poly = ClipEdge(poly, p => MaxX - p.X);
+            if (poly.Count < 3) return;
+            poly = ClipEdge(poly, p => p.Y - MinY);
+            if (poly.Count < 3) return;
+            poly = ClipEdge(poly, p => MaxY - p.Y);
+            if (poly.Count < 3) return;
+            for (int i = 1; i + 1 < poly.Count; i++)
+            {
+                var a = poly[0]; var b = poly[i]; var c = poly[i + 1];
+                float area2 = MathF.Abs((b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X));
+                float ab = Vector2.DistanceSquared(a, b), bc = Vector2.DistanceSquared(b, c), ca = Vector2.DistanceSquared(c, a);
+                float maxEdgeSq = MathF.Max(ab, MathF.Max(bc, ca));
+                if (float.IsFinite(area2) && area2 > 1f && ab > 0.25f && bc > 0.25f && ca > 0.25f && area2 * area2 > 0.25f * maxEdgeSq)
+                    target.Polygon(new[] { a, b, c }, colour);
+            }
+        }
+
         for (int r = rooms.Count - 1; r >= 0; r--)
         {
             var room = rooms[r];
             var points = new Vector2[room.Vertices.Length];
-            for (int i = 0; i < points.Length; i++) points[i] = ProjectLocal(room.Vertices[i]);
+            for (int i = 0; i < points.Length; i++) points[i] = ProjectLocal(room.Vertices[i]) + offset;
 
             void EmitLines((int A, int B)[] list, Rgba32 colour)
             {
                 var cols = new[] { colour, colour };
                 foreach (var (a, b) in list)
-                    if (a < points.Length && b < points.Length)
-                        layer.Polyline(new[] { points[a], points[b] }, cols, 1f);
+                {
+                    if (a >= points.Length || b >= points.Length) continue;
+                    var pa = points[a]; var pb = points[b];
+                    if (ClipLine(ref pa, ref pb))
+                        layer.Polyline(new[] { pa, pb }, cols, 1f);
+                }
             }
 
             if (room.Current) EmitLines(room.Lines, LineColour);
@@ -151,13 +216,13 @@ public sealed class MinimapState
             foreach (var (a, b, d, e) in room.Quads)
             {
                 if (Math.Max(Math.Max(a, b), Math.Max(d, e)) >= points.Length) continue;
-                layer.Polygon(new[] { points[a], points[b], points[d] }, FloorColour);
-                layer.Polygon(new[] { points[a], points[d], points[e] }, FloorColour);
+                EmitClippedTriangle(layer, points[a], points[b], points[d], FloorColour);
+                EmitClippedTriangle(layer, points[a], points[d], points[e], FloorColour);
             }
             foreach (var (a, b, c) in room.Triangles)
             {
                 if (a < points.Length && b < points.Length && c < points.Length)
-                    layer.Polygon(new[] { points[a], points[b], points[c] }, FloorColour);
+                    EmitClippedTriangle(layer, points[a], points[b], points[c], FloorColour);
             }
 
             for (int index = 0; index < room.Markers.Length; index++)
@@ -166,6 +231,7 @@ public sealed class MinimapState
                 if (vertex >= points.Length) continue;
                 int flags = rawFlags | (index == entered ? 0x10 : 0);
                 var at = new Vector2(MathF.Round(points[vertex].X - 0.5f), MathF.Round(points[vertex].Y - 0.5f));
+                if (at.X < MinX || at.X > MaxX || at.Y < MinY || at.Y > MaxY) continue;
                 if (seal != 0 && !isFlagOpen(0x33F + seal))
                 {
                     layer.Sprite(cursorAtlasId, 216, 152, 8, 8, at.X - 3, at.Y - 4, 8, 8);
@@ -183,10 +249,10 @@ public sealed class MinimapState
     }
 
     /// <summary>Composes the minimap's additive border frame into an <see cref="OverlayLayer"/> pinned to the right edge.</summary>
-    public void ComposeFrame(OverlayLayer layer)
+    public void ComposeFrame(OverlayLayer layer, bool hasRooms = true)
     {
         layer.Clear();
-        if (Slide <= 0) return;
+        if (Slide <= 0 || !hasRooms) return;
         layer.Pin(OverlayPin.Right);
         var points = new[]
         {
@@ -211,7 +277,7 @@ public sealed class MinimapPresenter
     {
         _areaOverlay = areaOverlay;
         _frameOverlay = frameOverlay;
-        _areaLayer = new OverlayLayer { VirtualWidth = MinimapState.AreaWidth, VirtualHeight = MinimapState.AreaHeight, PixelAspect = 1f };
+        _areaLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = visibleLines, PixelAspect = pixelAspect };
         _frameLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = visibleLines, PixelAspect = pixelAspect };
     }
 
@@ -221,6 +287,7 @@ public sealed class MinimapPresenter
         _entered = entered;
         MinimapRoomData.LoadRoomsFromJson(rooms, visited, _rooms);
         RedrawArea();
+        RedrawFrame();
     }
 
     public void Set(bool shown, float yaw, bool drawn)
@@ -245,7 +312,7 @@ public sealed class MinimapPresenter
 
     private void RedrawFrame()
     {
-        _state.ComposeFrame(_frameLayer);
+        _state.ComposeFrame(_frameLayer, _rooms.Count > 0);
         _frameOverlay.SetLayer("minimap_frame", _frameLayer);
     }
 }

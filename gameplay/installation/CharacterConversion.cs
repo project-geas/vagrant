@@ -251,7 +251,23 @@ public sealed class CharacterConversion
         // The head's point above the feet (the u16 at 0x5e, body +0x646), where BATTLE.PRG's code 251 points balloons
         // and the chain cue (0x800a1280).
         int crown = _weaponTexture < 0 && _model.Length >= 0x60 ? BitConverter.ToUInt16(_model, 0x5e) : 0;
-        return new JsonObject { ["centre"] = centre, ["girth"] = girth, ["height"] = height, ["collision_radius"] = collisionRadius, ["collision_height"] = collisionHeight, ["crown"] = crown, ["rig"] = _name, ["animations"] = names, ["events"] = events, ["movement"] = movement, ["weapon_bone"] = weaponBone, ["shield_bone"] = shieldBone, ["head_bone"] = headBone, ["twists"] = twists, ["limb_bones"] = limbBones, ["limb_parts"] = limbParts, ["bone_limbs"] = boneLimbs, ["shadow"] = shadow, ["room_lit"] = roomLit, ["bone_lengths"] = BoneLengths() };
+        // Compute the depth-first pre-order skeleton bone indices matching RiggedModel/Skeleton3D construction.
+        int[] skeletonOrder = new int[_bones];
+        Array.Fill(skeletonOrder, -1);
+        int nextBone = 0;
+        void VisitBone(int b)
+        {
+            skeletonOrder[b] = nextBone++;
+            for (int c = 0; c < _bones; c++)
+                if (_skeleton[c].Parent == b) VisitBone(c);
+        }
+        for (int i = 0; i < _bones; i++)
+            if (_skeleton[i].Parent < 0) VisitBone(i);
+        int weaponSkeletonBone = weaponBone >= 0 && weaponBone < _bones ? skeletonOrder[weaponBone] : -1;
+        int shieldSkeletonBone = shieldBone >= 0 && shieldBone < _bones ? skeletonOrder[shieldBone] : -1;
+        int headSkeletonBone = headBone >= 0 && headBone < _bones ? skeletonOrder[headBone] : -1;
+
+        return new JsonObject { ["centre"] = centre, ["girth"] = girth, ["height"] = height, ["collision_radius"] = collisionRadius, ["collision_height"] = collisionHeight, ["crown"] = crown, ["rig"] = _name, ["animations"] = names, ["events"] = events, ["movement"] = movement, ["weapon_bone"] = weaponBone, ["shield_bone"] = shieldBone, ["head_bone"] = headBone, ["weapon_skeleton_bone"] = weaponSkeletonBone, ["shield_skeleton_bone"] = shieldSkeletonBone, ["head_skeleton_bone"] = headSkeletonBone, ["twists"] = twists, ["limb_bones"] = limbBones, ["limb_parts"] = limbParts, ["bone_limbs"] = boneLimbs, ["shadow"] = shadow, ["room_lit"] = roomLit, ["bone_lengths"] = BoneLengths() };
     }
 
     /// <summary>

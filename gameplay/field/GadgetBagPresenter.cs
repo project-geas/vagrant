@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Text.Json.Nodes;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
+using Wol.Games.Vagrant.Installation;
 
 namespace Wol.Games.Vagrant.Field;
 
@@ -71,10 +72,17 @@ public sealed class GadgetBagPresenter
         _carried = carried;
     }
 
-    public void Compose(OverlayLayer layer, string labelsAtlasId, string cursorAtlasId, string fontId)
+    public void Compose(OverlayLayer layer, string labelsAtlasId, string cursorAtlasId, string fontId, DialogueConversion.FontSheet? fontSheet = null)
     {
         layer.Clear();
         if (_words == null || _lettering == null) return;
+        void DrawText(string text, float x, float baselineY, bool rightAlign = false)
+        {
+            if (fontSheet != null)
+                fontSheet.Draw(layer, fontId, text, x, baselineY - DialogueConversion.Cell, rightAlign: rightAlign);
+            else
+                layer.Text(fontId, text, x, baselineY, 12, White, rightAlign: rightAlign);
+        }
 
         // Left side: chest contents.
         layer.Pin(OverlayPin.Left);
@@ -85,7 +93,7 @@ public sealed class GadgetBagPresenter
             bool chosen = i == _chosen, equipment = entry.Count == 0;
             float left = equipment ? 44 : 27;
             var (from, to) = chosen ? (ChosenLight, ChosenDark) : (BarLight, BarDark);
-            layer.Gradient(left, top, 175 - left, 12, from, to);
+            if (175f - left > 0.5f) layer.Gradient(left, top, 175 - left, 12, from, to);
             if (equipment)
             {
                 if (entry.Icon >= 0)
@@ -98,8 +106,8 @@ public sealed class GadgetBagPresenter
                     layer.Sprite(labelsAtlasId, m.X, m.Y, m.W, m.H, 32, top, m.W, m.H, MaterialTint);
                 }
             }
-            layer.Text(fontId, entry.Name, left + 2, top + 12, 12, White);
-            if (!equipment) layer.Text(fontId, entry.Count.ToString(), 167, top + 12, 12, White, rightAlign: true);
+            DrawText(entry.Name, left + 2, top + 12);
+            if (!equipment) DrawText(entry.Count.ToString(), 167, top + 12, rightAlign: true);
         }
         if (_chosen >= 0 && _chosen < _entries.Count)
             layer.Sprite(cursorAtlasId, 31, 44, 17, 20, 7, 50 + 16 * _chosen - 4, 17, 20);
@@ -134,7 +142,7 @@ public sealed class GadgetBagPresenter
             string help = _chosen >= 0 && _chosen < _entries.Count ? _entries[_chosen].Help : "";
             var lines = help.Split('\n');
             for (int i = 0; i < lines.Length && i < 3; i++)
-                layer.Text(fontId, lines[i], 15, 190 + 13 * i + 12, 12, White);
+                DrawText(lines[i], 15, 190 + 13 * i + 12);
         }
     }
 }

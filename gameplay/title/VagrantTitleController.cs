@@ -8,6 +8,7 @@ using Wol.Engine.Host;
 using Wol.Engine.Imaging;
 using Wol.Games.Vagrant.Audio;
 using Wol.Games.Vagrant.Field;
+using Wol.Games.Vagrant.Installation;
 using Wol.Games.Vagrant.Runtime;
 
 namespace Wol.Games.Vagrant.Title;
@@ -142,6 +143,9 @@ public sealed class VagrantTitleController : ITitleHost, IDisposable
         BindCardAtlas("labels", "hud_labels");
         BindCardAtlas("cursor", "hud_cursor");
         bool hasCardBg = BindCardAtlas("backdrop", "item_menu_backdrop");
+        var cardSystemFont = content.Data("system_font") is JsonObject csf && BindCardAtlas("system_font", "system_font_image")
+            ? new DialogueConversion.FontSheet(csf)
+            : null;
         var cardStrings = content.Data("memory_card")?["strings"] as JsonArray;
         _cards = new MemoryCardController<JsonObject>(
             _cardsOverlay, _cardsGlowOverlay, cardStrings, hasCardBg,
@@ -163,7 +167,8 @@ public sealed class VagrantTitleController : ITitleHost, IDisposable
                 return (file["generation"]?.GetValue<int>() ?? 0, summary, file);
             },
             writeSlot: (card, slot, location, saveData) =>
-                saveData != null && SaveCardStore.WriteCard(_savesRoot, card, slot, location, saveData) > 0);
+                saveData != null && SaveCardStore.WriteCard(_savesRoot, card, slot, location, saveData) > 0,
+            systemFont: cardSystemFont);
         _cards.SaveData = pendingClearSave;
 
         _flow = new TitleFlow(this, palettes, pendingClearSave != null);

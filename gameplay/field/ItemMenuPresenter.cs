@@ -5,6 +5,7 @@ using System.Numerics;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
 using Wol.Games.Vagrant.Battle;
+using Wol.Games.Vagrant.Installation;
 
 namespace Wol.Games.Vagrant.Field;
 
@@ -221,7 +222,7 @@ public sealed class ItemMenuPresenter
     public (Vector3 Eye, Vector3 Look) ComputeCameraPose()
     {
         const float Distance = 204f, Height = 217f;
-        float angle = (0xB00 + (_mode == Mode.Status ? _statusYaw : 0)) * MathF.Tau / 4096f;
+        float angle = (0x300 + (_mode == Mode.Status ? _statusYaw : 0)) * MathF.Tau / 4096f;
         float pitch = _mode == Mode.Status ? _statusPitch * MathF.Tau / 4096f : 0f;
         float k = _mode == Mode.Status && _status != null
             ? (_status.Shown != null ? Ease[Math.Max(0, 10 - _defencesFrames)] : _defencesFrames < 10 ? 128 - Ease[10 - _defencesFrames] : 128)
@@ -248,7 +249,8 @@ public sealed class ItemMenuPresenter
         bool stageShown,
         bool hasDigits,
         Func<string, float> measureSystemText,
-        Func<int, Vector2?> projectBone)
+        Func<int, Vector2?> projectBone,
+        DialogueConversion.FontSheet? systemFont = null)
     {
         layer.Clear();
         layer.VirtualWidth = 320f;
@@ -307,8 +309,14 @@ public sealed class ItemMenuPresenter
         static void Bar(OverlayLayer l, float x, float y, float width, Rgba32 from, Rgba32 to) =>
             l.Gradient(x, y, width, 12, from, to);
 
-        static void Text(OverlayLayer l, string text, float x, float y, Rgba32? colour = null) =>
-            l.Text("system", text, x, y + 12, 12, colour ?? White);
+        void Text(OverlayLayer l, string text, float x, float y, Rgba32? colour = null)
+        {
+            var c = colour ?? White;
+            if (systemFont != null)
+                systemFont.Draw(l, "system_font", text, x, y, new Vector4(c.Red / 255f, c.Green / 255f, c.Blue / 255f, c.Alpha / 255f));
+            else
+                l.Text("system", text, x, y + 12, 12, c);
+        }
 
         void Count(string text, float right, float y)
         {
@@ -384,7 +392,7 @@ public sealed class ItemMenuPresenter
                 Row(_rows[i], 169, 34 + 16 * (i - Math.Max(1, _first)), 151, i == _chosen);
             if (_chosen == 0) Pointer(141, 8);
             else if (_chosen >= Math.Max(1, _first) && _chosen < _rows.Count) Pointer(155, 34 + 16 * (_chosen - Math.Max(1, _first)) - 10);
-            if (_stats is { } stats) { layer.Pin(OverlayPin.Left); ComposeStats(layer, stats, lettering, hasDigits, measureSystemText); }
+            if (_stats is { } stats) { layer.Pin(OverlayPin.Left); ComposeStats(layer, stats, lettering, hasDigits, measureSystemText, systemFont); }
         }
         else if (_mode == Mode.Header)
         {
@@ -440,7 +448,7 @@ public sealed class ItemMenuPresenter
         }
         else if (_mode == Mode.Setup)
         {
-            if (_stats is { } stats) { layer.Pin(OverlayPin.Left); ComposeStats(layer, stats, lettering, hasDigits, measureSystemText); }
+            if (_stats is { } stats) { layer.Pin(OverlayPin.Left); ComposeStats(layer, stats, lettering, hasDigits, measureSystemText, systemFont); }
             layer.Pin(OverlayPin.Right);
             for (int h = 0; h < _headers.Count; h++)
             {
@@ -466,7 +474,7 @@ public sealed class ItemMenuPresenter
         }
         else if (_mode == Mode.Status && _status is { } status)
         {
-            ComposeStatus(layer, status, lettering, hasDigits, measureSystemText, projectBone);
+            ComposeStatus(layer, status, lettering, hasDigits, measureSystemText, projectBone, systemFont);
         }
         else if (_mode == Mode.ContainerTop && _container is { } top)
         {
@@ -508,7 +516,7 @@ public sealed class ItemMenuPresenter
             }
             if (_rows.Count == 0 && list.Empty.Length > 0)
             {
-                layer.Sprite("labels", 0, 145, 59, 7, 8, 181, 59, 7);
+                layer.Sprite("labels", 93, 151, 52, 7, 8, 181, 52, 7);
                 var lines = list.Empty.Split('\n');
                 for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 16, 192 + 13 * i);
                 return;
@@ -538,7 +546,7 @@ public sealed class ItemMenuPresenter
         if (help.Length > 0)
         {
             if (caution) layer.Sprite("labels", 64, 145, 33, 7, 8, 181, 33, 7);
-            else layer.Sprite("labels", 0, 145, 59, 7, 8, 181, 59, 7);
+            else layer.Sprite("labels", 93, 151, 52, 7, 8, 181, 52, 7);
             var lines = help.Split('\n');
             for (int i = 0; i < lines.Length && i < 4; i++) Text(layer, lines[i], 16, 192 + 13 * i);
         }
@@ -553,7 +561,7 @@ public sealed class ItemMenuPresenter
         }
     }
 
-    private static void ComposeStats(OverlayLayer layer, ItemMenuStats stats, HudLetteringLayout? lettering, bool hasDigits, Func<string, float> measureSystemText)
+    private static void ComposeStats(OverlayLayer layer, ItemMenuStats stats, HudLetteringLayout? lettering, bool hasDigits, Func<string, float> measureSystemText, DialogueConversion.FontSheet? systemFont)
     {
         if (lettering == null) return;
         if (hasDigits)
@@ -566,11 +574,11 @@ public sealed class ItemMenuPresenter
                 BattleHudPresenter.ComposeReading(layer, 80, 40, stats.Pp, stats.MaxPp, BattleHudPresenter.MpColour);
             }
         }
-        ComposePage(layer, stats.Page, stats.Pages, null, stats.Labels, stats.Values, lettering, measureSystemText);
+        ComposePage(layer, stats.Page, stats.Pages, null, stats.Labels, stats.Values, lettering, measureSystemText, systemFont);
         ComposeOrgEqp(layer, stats.OrgEqp, stats.Rows, stats.Ranged, lettering);
     }
 
-    private static void ComposePage(OverlayLayer layer, int page, string[] pages, bool[]? enabled, string[] labels, int[] values, HudLetteringLayout? lettering, Func<string, float> measureSystemText)
+    private static void ComposePage(OverlayLayer layer, int page, string[] pages, bool[]? enabled, string[] labels, int[] values, HudLetteringLayout? lettering, Func<string, float> measureSystemText, DialogueConversion.FontSheet? systemFont)
     {
         if (lettering == null) return;
         layer.Gradient(24, 49, 135, 12, MenuListPresenter.ChosenLight, MenuListPresenter.ChosenDark);
@@ -578,9 +586,17 @@ public sealed class ItemMenuPresenter
         float x = 34;
         for (int i = 0; i < pages.Length; i++)
         {
-            if (i > 0) { layer.Text("system", "/", x, 58, 12, White); x += measureSystemText("/"); }
+            if (i > 0)
+            {
+                if (systemFont != null) systemFont.Draw(layer, "system_font", "/", x, 46);
+                else layer.Text("system", "/", x, 58, 12, White);
+                x += measureSystemText("/");
+            }
             var colour = i == page ? Lit : enabled != null && i < enabled.Length && !enabled[i] ? MenuListPresenter.Greyed : White;
-            layer.Text("system", pages[i], x, 58, 12, colour);
+            if (systemFont != null)
+                systemFont.Draw(layer, "system_font", pages[i], x, 46, new Vector4(colour.Red / 255f, colour.Green / 255f, colour.Blue / 255f, colour.Alpha / 255f));
+            else
+                layer.Text("system", pages[i], x, 58, 12, colour);
             x += measureSystemText(pages[i]);
         }
         for (int j = 0; j < labels.Length && j < values.Length; j++)
@@ -622,7 +638,7 @@ public sealed class ItemMenuPresenter
         }
     }
 
-    private static void ComposeStatus(OverlayLayer layer, ItemMenuStatus status, HudLetteringLayout? lettering, bool hasDigits, Func<string, float> measureSystemText, Func<int, Vector2?> projectBone)
+    private static void ComposeStatus(OverlayLayer layer, ItemMenuStatus status, HudLetteringLayout? lettering, bool hasDigits, Func<string, float> measureSystemText, Func<int, Vector2?> projectBone, DialogueConversion.FontSheet? systemFont)
     {
         if (lettering == null || !hasDigits) return;
         layer.Pin(OverlayPin.Left);
@@ -649,14 +665,15 @@ public sealed class ItemMenuPresenter
         }
         else
         {
-            ComposePage(layer, defences.Page, defences.Pages, defences.Enabled, defences.Labels, defences.Values, lettering, measureSystemText);
+            ComposePage(layer, defences.Page, defences.Pages, defences.Enabled, defences.Labels, defences.Values, lettering, measureSystemText, systemFont);
         }
 
         if (status.Name.Length > 0)
         {
             layer.Pin(OverlayPin.Right);
             layer.Gradient(180, 18, 140, 12, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark);
-            layer.Text("system", status.Name, 186, 30, 12, White);
+            if (systemFont != null) systemFont.Draw(layer, "system_font", status.Name, 186, 18);
+            else layer.Text("system", status.Name, 186, 30, 12, White);
         }
 
         layer.Pin(OverlayPin.Center);
@@ -689,7 +706,7 @@ public sealed class ItemMenuPresenter
 
         Vector2? pointer = defences != null ? new Vector2(0, 50 + 16 * defences.Row) : status.Chosen switch
         {
-            >= 0 and < 6 => new Vector2(160, 20 + 16 * status.Chosen),
+            >= 0 and < 6 => new Vector2(160, 28 + 16 * status.Chosen),
             >= 6 and < 9 => new Vector2(152, 146 + 10 * (status.Chosen - 6)),
             9 => new Vector2(-4, 4),
             10 => new Vector2(66, 4),
@@ -751,6 +768,7 @@ public sealed class ItemMenuController
     private readonly HudLetteringLayout? _lettering;
     private readonly bool _hasDigits;
     private readonly Func<string, float> _measureSystemText;
+    private readonly DialogueConversion.FontSheet? _systemFont;
     private bool _visible;
 
     public ItemMenuController(
@@ -758,13 +776,15 @@ public sealed class ItemMenuController
         IModelPreviewStage stage,
         HudLetteringLayout? lettering,
         bool hasDigits,
-        Func<string, float> measureSystemText)
+        Func<string, float> measureSystemText,
+        DialogueConversion.FontSheet? systemFont = null)
     {
         _overlay = overlay;
         _stage = stage;
         _lettering = lettering;
         _hasDigits = hasDigits;
         _measureSystemText = measureSystemText;
+        _systemFont = systemFont;
     }
 
     public IReadOnlyList<ItemMenuRow> Rows => _presenter.Rows;
@@ -882,7 +902,7 @@ public sealed class ItemMenuController
     {
         if (!_visible) return;
         _presenter.Compose(_layer, _lettering, _stage.HasSubject, _hasDigits, _measureSystemText,
-            bone => bone < 0 ? null : _stage.ProjectBone($"b{bone}", 320f, 256f, -16f));
+            bone => bone < 0 ? null : _stage.ProjectBone($"b{bone}", 320f, 256f, -16f), _systemFont);
         _overlay.SetLayer("item_menu", _layer);
     }
 }

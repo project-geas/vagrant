@@ -2,6 +2,7 @@
 using System;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
+using Wol.Games.Vagrant.Installation;
 
 namespace Wol.Games.Vagrant.Field;
 
@@ -65,7 +66,7 @@ public sealed class SystemBoxState
     public int LineBaselineY(int lineIndex) => TextTop + LineHeight * lineIndex + Cell;
 
     /// <summary>Composes the system box (fade band, header word, and lines) into a portable <see cref="OverlayLayer"/>.</summary>
-    public void Compose(OverlayLayer layer, string labelsAtlasId, string fontId)
+    public void Compose(OverlayLayer layer, string labelsAtlasId, string fontId, DialogueConversion.FontSheet? fontSheet = null)
     {
         layer.Clear();
         if (!HasText) return;
@@ -82,7 +83,12 @@ public sealed class SystemBoxState
         }
         layer.Pin(OverlayPin.Center);
         for (int i = 0; i < _lines.Length; i++)
-            layer.Text(fontId, _lines[i], Centred ? CentreX : Left, LineBaselineY(i), Cell, new Rgba32(255, 255, 255, 255), centerAlign: Centred);
+        {
+            if (fontSheet != null)
+                fontSheet.Draw(layer, fontId, _lines[i], Centred ? CentreX : Left, TextTop - 2 + LineHeight * i, centerAlign: Centred);
+            else
+                layer.Text(fontId, _lines[i], Centred ? CentreX : Left, LineBaselineY(i), Cell, new Rgba32(255, 255, 255, 255), centerAlign: Centred);
+        }
     }
 }
 
@@ -93,12 +99,14 @@ public sealed class SystemBoxPresenter
     private readonly IScreenOverlay _overlay;
     private readonly OverlayLayer _layer;
     private readonly Action? _bringToFront;
+    private readonly DialogueConversion.FontSheet? _fontSheet;
 
-    public SystemBoxPresenter(IScreenOverlay overlay, float visibleLines, float pixelAspect, Action? bringToFront = null)
+    public SystemBoxPresenter(IScreenOverlay overlay, float visibleLines, float pixelAspect, Action? bringToFront = null, DialogueConversion.FontSheet? fontSheet = null)
     {
         _overlay = overlay;
         _layer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = visibleLines, PixelAspect = pixelAspect };
         _bringToFront = bringToFront;
+        _fontSheet = fontSheet;
     }
 
     public int Lines { get => _state.Lines; set { _state.Lines = value; Redraw(); } }
@@ -124,7 +132,7 @@ public sealed class SystemBoxPresenter
 
     public void Redraw()
     {
-        _state.Compose(_layer, "labels", "system");
+        _state.Compose(_layer, "labels", _fontSheet != null ? "system_font" : "system", _fontSheet);
         _overlay.SetLayer("system_box", _layer);
     }
 }

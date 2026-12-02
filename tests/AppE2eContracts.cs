@@ -32,6 +32,8 @@ public partial class AppE2eContracts : Node
     private float _jumpStartY;
     private float _minJumpY;
     private bool _capturedIntroOverlay, _capturedIntroHall, _capturedGameplay, _capturedWalk, _capturedSphere, _capturedMenu;
+    private int _roomEnteredFrame;
+    private readonly HashSet<string> _capturedCutsceneTags = new();
     private string _tempSavesDir = "";
 
     private VagrantTitleController? GetTitle() =>
@@ -94,6 +96,7 @@ public partial class AppE2eContracts : Node
             if (title != null)
             {
                 if (_frame == 40) Capture("01_boot_logo");
+                if (_frame == 520) Capture("01b_title_menu");
                 // Tap Start/Circle periodically to skip logos/movie to title menu, then select New Game
                 if (_frame > 60 && _frame % 20 == 0) Tap("ps_circle");
             }
@@ -119,6 +122,7 @@ public partial class AppE2eContracts : Node
         if (_visitedRooms.Count == 0 || _visitedRooms[^1] != roomKey)
         {
             _visitedRooms.Add(roomKey);
+            _roomEnteredFrame = _frame;
             GD.Print($"E2E_ROOM_CHANGE: frame={_frame} -> {roomKey} ctrl={field.Controlled} actors={field.Actors.Count}");
         }
 
@@ -126,7 +130,28 @@ public partial class AppE2eContracts : Node
         if (_stage == 1)
         {
             int elapsed = _frame - _stageStart;
+            int inRoom = _frame - _roomEnteredFrame;
             if (!_capturedIntroOverlay && elapsed == 90) { Capture("02_intro_manor_overlay"); _capturedIntroOverlay = true; }
+            var balloonsDict = typeof(VagrantFieldController).GetField("_balloons", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(field) as System.Collections.IDictionary;
+            if (balloonsDict != null && balloonsDict.Count > 0 && inRoom > 20)
+            {
+                bool ready = false;
+                foreach (var val in balloonsDict.Values)
+                {
+                    var t = val!.GetType();
+                    int age = (int)t.GetField("Age")!.GetValue(val)!;
+                    int open = (int)t.GetField("OpenFrames")!.GetValue(val)!;
+                    if (age >= open) { ready = true; break; }
+                }
+                if (ready && _capturedCutsceneTags.Add("balloon_" + roomKey))
+                    Capture("balloon_" + roomKey);
+            }
+            if (roomKey == "z001_m00" && inRoom == 900 && _capturedCutsceneTags.Add("z001_900")) Capture("02b_z001_cutscene1");
+            if (roomKey == "z001_m00" && inRoom == 1800 && _capturedCutsceneTags.Add("z001_1800")) Capture("02c_z001_cutscene2");
+            if (roomKey == "z002_m00" && inRoom == 300 && _capturedCutsceneTags.Add("z002_300")) Capture("03_z002_cutscene1");
+            if (roomKey == "z002_m00" && inRoom == 1000 && _capturedCutsceneTags.Add("z002_1000")) Capture("03b_z002_cutscene2");
+            if (roomKey == "z003_m00" && inRoom == 300 && _capturedCutsceneTags.Add("z003_300")) Capture("03c_z003_cutscene1");
+            if (roomKey == "z003_m00" && inRoom == 1500 && _capturedCutsceneTags.Add("z003_1500")) Capture("03d_z003_cutscene2");
             if (!_capturedIntroHall && roomKey == "z001_m01" && elapsed > 120) { Capture("03_intro_hall"); _capturedIntroHall = true; }
             // Advance awaited dialogue boxes during cutscene
             if (elapsed > 200 && elapsed % 30 == 0) Tap("ps_circle");
@@ -150,7 +175,8 @@ public partial class AppE2eContracts : Node
             }
             if (elapsed > 14000)
             {
-                Fail($"Timed out waiting for intro cutscene to reach gameplay (room={roomKey}, rooms=[{string.Join(" -> ", _visitedRooms)}])");
+                var ev = typeof(VagrantFieldController).GetField("_events", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(field) as EventInterpreter;
+                Fail($"Timed out waiting for intro cutscene to reach gameplay (room={roomKey}, rooms=[{string.Join(" -> ", _visitedRooms)}], main={ev?.MainInstruction}, pending={ev?.Pending})");
             }
             return;
         }

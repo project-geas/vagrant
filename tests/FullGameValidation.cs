@@ -138,7 +138,8 @@ public partial class FullGameValidation : Node
         if (_stage == 7)
         {
             int e7 = _frame - _stageStart;
-            if (e7 == 30)
+            if (e7 == 20) Tap("ps_start");
+            if (e7 == 140)
             {
                 if (_app.Ending == null) { Fail("Ending controller did not start!"); return; }
                 Capture("12_ending_results");
@@ -248,7 +249,7 @@ public partial class FullGameValidation : Node
                 var t = firstDoor["tile"]!.AsArray();
                 ((IFieldHost)field).EnterDoor((t[0]!.GetValue<int>(), t[1]!.GetValue<int>()), 0);
             }
-            if (elapsed == 30)
+            if (elapsed == 160)
             {
                 if (field.Player is { } p && !p.Visible) ((IFieldHost)field).EnterPlayerControl();
                 Capture("06_door_transition");
@@ -290,8 +291,8 @@ public partial class FullGameValidation : Node
                     }
                 }
             }
-            if (elapsed == 40 && _crateId.Length > 0) Tap("ps_cross");
-            if (elapsed == 55)
+            if (elapsed == 170 && _crateId.Length > 0) Tap("ps_cross");
+            if (elapsed == 185)
             {
                 if (_crateId.Length > 0)
                 {
@@ -328,6 +329,7 @@ public partial class FullGameValidation : Node
                 _chestBeforeCount = field.Inventory.Items.Values.Sum() + field.Inventory.Equipment.Count;
             }
             if (elapsed == 15) Tap("ps_cross");
+            if (elapsed == 35 && ((IFieldHost)field).MenuOpen) Capture("07b_chest_gadget_bag");
             if (elapsed == 40)
             {
                 if (!((IFieldHost)field).MenuOpen) { Fail("Chest Gadget Bag did not open!"); return; }
@@ -350,7 +352,61 @@ public partial class FullGameValidation : Node
             {
                 if (!field.Workshop || field.WorkshopKind <= 0) { Fail("z042_m00 not recognized as Workshop!"); return; }
                 Capture("08_workshop");
-                GD.Print($"FULL_E2E_STAGE4_OK: Workshop z042_m00 kind={field.WorkshopKind} verified");
+                // Open ITEMS -> wrap to SETUP (hammer/wrench, index 1) in Workshop
+                GetMenu(field)!.OpenShortcut(0);
+            }
+            if (elapsed == 100) Tap("ps_right"); // 7 (MISC) -> 0 (EQUIP)
+            if (elapsed == 112) Tap("ps_right"); // 0 (EQUIP) -> 1 (SETUP)
+            if (elapsed == 124) Tap("ps_circle"); // open Workshop SETUP commands
+            if (elapsed == 145)
+            {
+                Capture("08b_workshop_setup");
+                GetMenu(field)!.Show(false);
+            }
+            if (elapsed == 155) Input.ActionPress("ps_l2");
+            if (elapsed == 170)
+            {
+                Capture("08c_shortcuts_l2");
+                Input.ActionRelease("ps_l2");
+            }
+            if (elapsed == 185)
+            {
+                // Open Main Menu -> SCORE (row 8: from default Items=3, 5x ps_down -> 4,5,6,7,8)
+                GetMenu(field)!.Show(true);
+            }
+            if (elapsed == 200) Tap("ps_down"); // Status (4)
+            if (elapsed == 210) Tap("ps_down"); // Map (5)
+            if (elapsed == 220) Tap("ps_down"); // Data (6)
+            if (elapsed == 230) Tap("ps_down"); // Options (7)
+            if (elapsed == 240) Tap("ps_down"); // Score (8)
+            if (elapsed == 250) Tap("ps_circle");
+            if (elapsed == 270)
+            {
+                Capture("08e_menu_score");
+                GetMenu(field)!.Show(false);
+            }
+            if (elapsed == 285)
+            {
+                // Open Main Menu -> DATA -> SAVE (from Score=8, 2x ps_up -> 7, 6)
+                GetMenu(field)!.Show(true);
+            }
+            if (elapsed == 300) Tap("ps_up"); // Options (7)
+            if (elapsed == 310) Tap("ps_up"); // Data (6)
+            if (elapsed == 320) Tap("ps_circle"); // Data submenu (Save/Load)
+            if (elapsed == 335) Tap("ps_circle"); // Save card view
+            if (elapsed == 360)
+            {
+                Capture("08f_menu_data_save");
+                GetMenu(field)!.Show(false);
+            }
+            if (elapsed == 375)
+            {
+                if (!((IFieldEventHost)field).OpenResults(default)) { Fail("In-game OpenResults failed!"); return; }
+            }
+            if (elapsed == 435)
+            {
+                Capture("08d_in_game_results");
+                GD.Print($"FULL_E2E_STAGE4_OK: Workshop z042_m00 kind={field.WorkshopKind} + SETUP + L2 Shortcuts + Score + Data + In-Game Results verified");
                 Advance(5);
             }
             return;
@@ -362,15 +418,27 @@ public partial class FullGameValidation : Node
             var zones = new[]
             {
                 (9, 0, "WineCellar"),
+                (9, 13, "WineCellarBoss"),
                 (11, 0, "Catacombs"),
                 (15, 0, "Sanctum"),
+                (22, 0, "CityWallsWest"),
+                (24, 0, "CityWallsSouth"),
                 (28, 0, "TownCenterWest"),
+                (29, 0, "TownCenterSouth"),
+                (30, 0, "TownCenterEast"),
+                (32, 0, "Keep"),
+                (40, 0, "UndercityWest"),
+                (41, 0, "UndercityEast"),
                 (42, 0, "Workshop"),
                 (46, 0, "AbandonedMinesB1"),
+                (47, 0, "AbandonedMinesB2"),
+                (48, 0, "Escapeway"),
                 (50, 0, "SnowflyForest"),
                 (53, 0, "LimestoneQuarry"),
                 (55, 0, "TempleOfKiltia"),
-                (58, 0, "GreatCathedral"),
+                (56, 0, "IronMaidenB1"),
+                (58, 0, "GreatCathedralL1"),
+                (59, 0, "GreatCathedralL2"),
             };
             int step = elapsed / 12;
             int sub = elapsed % 12;

@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Text.Json.Nodes;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
+using Wol.Games.Vagrant.Installation;
 using Wol.Games.Vagrant.Runtime;
 
 namespace Wol.Games.Vagrant.Field;
@@ -103,14 +104,14 @@ public sealed class MapCanvasPresenter
         {
             var right = new Vector2(MathF.Cos(turn), MathF.Sin(turn));
             var down = new Vector2(-MathF.Sin(turn), MathF.Cos(turn));
-            var corners = new[] { centre - right * halfW - down * halfH, centre + right * halfW - down * halfH, centre + right * halfW + down * halfH, centre - right * halfW + down * halfH };
-            var uvs = new[] { new Vector2(sx, sy), new Vector2(sx + sw, sy), new Vector2(sx + sw, sy + sh), new Vector2(sx, sy + sh) };
+            var corners = new[] { centre - right * halfW - down * halfH, centre + right * halfW - down * halfH, centre - right * halfW + down * halfH, centre + right * halfW + down * halfH };
+            var uvs = new[] { new Vector2(sx / 256f, sy / 240f), new Vector2((sx + sw) / 256f, sy / 240f), new Vector2(sx / 256f, (sy + sh) / 240f), new Vector2((sx + sw) / 256f, (sy + sh) / 240f) };
             layer.TexturedQuad(atlas, corners, uvs, tint);
         }
         var halfAlpha = new Vector4(1f, 1f, 1f, 0.5f);
         for (int i = 0; i < 8; i++)
             Quad("compass_rim", at, 21.5f, 1.5f, angle + i * MathF.Tau / 16f, 2, (i & 3) == 0 ? 128 : 132, 43, 3, halfAlpha);
-        float[] letters = { 0x30, 0x40, 0x48, 0x38 };
+        float[] letters = { 0x30, 0x40, 0x38, 0x48 };
         for (int i = 0; i < 4; i++)
         {
             var corner = at + Rot(new Vector2(-19.5f, -19.5f), angle + MathF.Tau / 8f + i * MathF.Tau / 4f);
@@ -146,7 +147,8 @@ public sealed class MapCanvasPresenter
         IReadOnlyList<string> connectingNames,
         IReadOnlyList<string> legend,
         HudLetteringLayout? lettering,
-        bool hasBackdrop)
+        bool hasBackdrop,
+        DialogueConversion.FontSheet? systemFont = null)
     {
         layer.Clear();
         layer.Pin(OverlayPin.Stretch);
@@ -158,9 +160,9 @@ public sealed class MapCanvasPresenter
             layer.Sprite("backdrop", 0, 0, 320, 240, 0, 0, 320, 240, new Vector4(shade, shade, shade, 1f));
         }
 
-        ComposeRooms(layer, state, rooms, areasVisited, connectingNames);
-        ComposeLegend(layer, state, rooms, legend, lettering);
-        ComposeAreas(layer, state, areasVisited, areaNames);
+        ComposeRooms(layer, state, rooms, areasVisited, connectingNames, systemFont);
+        ComposeLegend(layer, state, rooms, legend, lettering, systemFont);
+        ComposeAreas(layer, state, areasVisited, areaNames, systemFont);
     }
 
     private static void ComposeRooms(
@@ -168,7 +170,8 @@ public sealed class MapCanvasPresenter
         MapScreenState state,
         IReadOnlyList<MapCanvasRoom> rooms,
         IReadOnlyList<int> areasVisited,
-        IReadOnlyList<string> connectingNames)
+        IReadOnlyList<string> connectingNames,
+        DialogueConversion.FontSheet? systemFont)
     {
         var shapes = new List<(float Depth, Action Emit)>();
         var origin = new Vector2(MapScreenState.CentreX + state.PanX + state.Slide, MapScreenState.CentreY + state.PanY);
@@ -192,9 +195,17 @@ public sealed class MapCanvasPresenter
             bool chosen = r == state.Chosen;
             var floor = chosen ? new Rgba32(0, 0x80, 0x40, 255) : new Rgba32(0, 0x40, 0x80, 255);
 
+            static bool HasArea(Vector2 a, Vector2 b, Vector2 c)
+            {
+                float cross = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+                float maxSq = MathF.Max(Vector2.DistanceSquared(a, b), MathF.Max(Vector2.DistanceSquared(b, c), Vector2.DistanceSquared(c, a)));
+                return maxSq > 1f && cross * cross > 0.25f * maxSq;
+            }
+
             foreach (var (a, b, c) in room.Triangles)
             {
                 if (a >= points.Length || b >= points.Length || c >= points.Length) continue;
+                if (!HasArea(screen[a], screen[b], screen[c])) continue;
                 float d = Math.Max(depth[a], Math.Max(depth[b], depth[c]));
                 var col = Cue(floor, (depth[a] + depth[b] + depth[c]) / 3f);
                 var pts = new[] { screen[a], screen[b], screen[c] };
@@ -206,10 +217,12 @@ public sealed class MapCanvasPresenter
                 float d = Math.Max(Math.Max(depth[a], depth[b]), Math.Max(depth[c], depth[dIdx]));
                 var col = Cue(floor, (depth[a] + depth[b] + depth[c] + depth[dIdx]) / 4f);
                 var p0 = screen[a]; var p1 = screen[b]; var p2 = screen[c]; var p3 = screen[dIdx];
+                bool t1 = HasArea(p0, p1, p2), t2 = HasArea(p0, p2, p3);
+                if (!t1 && !t2) continue;
                 shapes.Add((d, () =>
                 {
-                    layer.Polygon(new[] { p0, p1, p2 }, col);
-                    layer.Polygon(new[] { p0, p2, p3 }, col);
+                    if (t1) layer.Polygon(new[] { p0, p1, p2 }, col);
+                    if (t2) layer.Polygon(new[] { p0, p2, p3 }, col);
                 }));
             }
             foreach (var (a, b) in room.Edges)
@@ -238,7 +251,7 @@ public sealed class MapCanvasPresenter
                 var from = screen[a]; var to = screen[b];
                 shapes.Add((Math.Max(depth[a], depth[b]) - 4, () => layer.Polyline(new[] { from, to }, new[] { c, c }, 1f)));
             }
-            if (chosen) ComposeMarkers(layer, state, r, room, screen, depth, shapes, areasVisited, connectingNames);
+            if (chosen) ComposeMarkers(layer, state, r, room, screen, depth, shapes, areasVisited, connectingNames, systemFont);
         }
 
         shapes.Sort((x, y) => y.Depth.CompareTo(x.Depth));
@@ -254,7 +267,8 @@ public sealed class MapCanvasPresenter
         float[] depth,
         List<(float Depth, Action Emit)> shapes,
         IReadOnlyList<int> areasVisited,
-        IReadOnlyList<string> connectingNames)
+        IReadOnlyList<string> connectingNames,
+        DialogueConversion.FontSheet? systemFont)
     {
         var labels = new List<(Vector2 At, int Area)>();
         void EmitIcon(int id, Vector2 at)
@@ -327,13 +341,14 @@ public sealed class MapCanvasPresenter
                 layer.Polyline(new[] { from, new Vector2(pivot, row + 8) }, whiteCols, 1f);
                 layer.Polyline(new[] { new Vector2(pivot, row + 8), new Vector2(194, row + 8) }, whiteCols, 1f);
                 layer.Gradient(178, row, 144, 12, MenuListPresenter.BarDark, MenuListPresenter.BarLight);
-                layer.Text("system", text, 184, row + 13, 12, White);
+                if (systemFont != null) systemFont.Draw(layer, "system_font", text, 184, row + 1);
+                else layer.Text("system", text, 184, row + 13, 12, White);
             }));
             y -= 16;
         }
     }
 
-    private static void ComposeLegend(OverlayLayer layer, MapScreenState state, IReadOnlyList<MapCanvasRoom> rooms, IReadOnlyList<string> legend, HudLetteringLayout? lettering)
+    private static void ComposeLegend(OverlayLayer layer, MapScreenState state, IReadOnlyList<MapCanvasRoom> rooms, IReadOnlyList<string> legend, HudLetteringLayout? lettering, DialogueConversion.FontSheet? systemFont)
     {
         if (state.Hidden) return;
         layer.Pin(OverlayPin.Center);
@@ -370,17 +385,21 @@ public sealed class MapCanvasPresenter
 
         string roomName = state.Chosen >= 0 && state.Chosen < rooms.Count ? rooms[state.Chosen].Name : "";
         if (roomName.Length > 0)
-            layer.Text("system", roomName, 65, 160 + -state.UiSlide / 2f + 15, 12, White);
+        {
+            if (systemFont != null) systemFont.Draw(layer, "system_font", roomName, 65, 160 + -state.UiSlide / 2f + 3);
+            else layer.Text("system", roomName, 65, 160 + -state.UiSlide / 2f + 15, 12, White);
+        }
     }
 
-    private static void ComposeAreas(OverlayLayer layer, MapScreenState state, IReadOnlyList<int> areasVisited, IReadOnlyList<string> areaNames)
+    private static void ComposeAreas(OverlayLayer layer, MapScreenState state, IReadOnlyList<int> areasVisited, IReadOnlyList<string> areaNames, DialogueConversion.FontSheet? systemFont)
     {
         layer.Pin(OverlayPin.Right);
         string Name(int scene) => scene >= 0 && scene < areaNames.Count ? areaNames[scene] : "";
         void Row(float x, float y, float width, Rgba32 from, Rgba32 to, string text)
         {
             layer.Gradient(x, y, width, 12, from, to);
-            layer.Text("system", text, x + 6, y + 13, 12, White);
+            if (systemFont != null) systemFont.Draw(layer, "system_font", text, x + 6, y + 1);
+            else layer.Text("system", text, x + 6, y + 13, 12, White);
         }
         if (state.Scene > 0) Row(180, 34, 140, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark, Name(state.Scene));
         if (!state.Picking) return;
@@ -405,6 +424,7 @@ public sealed class MapCanvasController
     private float _openedYaw;
     private bool _hasBackdrop;
     private HudLetteringLayout? _lettering;
+    private DialogueConversion.FontSheet? _systemFont;
     private string[] _legend = Array.Empty<string>();
     private string[] _connecting = Array.Empty<string>();
     private List<int> _areasVisited = new();
@@ -432,10 +452,11 @@ public sealed class MapCanvasController
     public int Scene => _state.Scene;
     public string RoomName => _state.Chosen >= 0 && _state.Chosen < _rooms.Count ? _rooms[_state.Chosen].Name : "";
 
-    public void Configure(FieldContent content, bool hasBackdrop, HudLetteringLayout? lettering)
+    public void Configure(FieldContent content, bool hasBackdrop, HudLetteringLayout? lettering, DialogueConversion.FontSheet? systemFont = null)
     {
         _hasBackdrop = hasBackdrop;
         _lettering = lettering;
+        _systemFont = systemFont;
         if (content.Data("map_menu") is { } menu)
         {
             var rawLegend = menu["legend"] as JsonArray;
@@ -482,7 +503,7 @@ public sealed class MapCanvasController
 
     private void Redraw()
     {
-        _presenter.Compose(_layer, _state, _rooms, _areasVisited, _areaNames, _connecting, _legend, _lettering, _hasBackdrop);
+        _presenter.Compose(_layer, _state, _rooms, _areasVisited, _areaNames, _connecting, _legend, _lettering, _hasBackdrop, _systemFont);
         MapCanvasPresenter.ComposeCompass(_layer, _state, _openedYaw);
         _overlay.SetLayer("map_canvas", _layer);
     }

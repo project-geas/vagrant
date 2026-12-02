@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
 using Wol.Games.Vagrant.Battle;
+using Wol.Games.Vagrant.Installation;
 using Wol.Games.Vagrant.Runtime;
 
 namespace Wol.Games.Vagrant.Field;
@@ -109,6 +110,7 @@ public sealed class FieldMenuController
     private readonly MapCanvasController _map;
     private readonly MenuListPresenter _listPresenter = new();
     private readonly GadgetBagPresenter _bagPresenter = new();
+    private readonly DialogueConversion.FontSheet? _systemFont;
     private readonly OverlayLayer _listLayer;
     private readonly OverlayLayer _bagLayer;
     private readonly OverlayLayer _panelLayer;
@@ -140,11 +142,12 @@ public sealed class FieldMenuController
     private WeaponAssembly? _renaming, _setupTarget;
     private BattleFighter? _statusWho;
 
-    public FieldMenuController(IFieldMenuHost host, IScreenOverlay menuOverlay, MapCanvasController map, HudLetteringLayout? lettering, float visibleLines, float pixelAspect)
+    public FieldMenuController(IFieldMenuHost host, IScreenOverlay menuOverlay, MapCanvasController map, HudLetteringLayout? lettering, float visibleLines, float pixelAspect, DialogueConversion.FontSheet? systemFont = null)
     {
         _host = host;
         _menuOverlay = menuOverlay;
         _map = map;
+        _systemFont = systemFont;
         _listLayer = new() { VirtualWidth = 320f, VirtualHeight = visibleLines, PixelAspect = pixelAspect };
         _bagLayer = new() { VirtualWidth = 320f, VirtualHeight = visibleLines, PixelAspect = pixelAspect };
         _panelLayer = new() { VirtualWidth = 320f, VirtualHeight = visibleLines, PixelAspect = pixelAspect, Order = 2 };
@@ -163,7 +166,10 @@ public sealed class FieldMenuController
         _panelLayer.Rect(px, py, pw, ph, new Rgba32(10, 14, 22, 220));
         var white = new Rgba32(255, 255, 255, 255);
         for (int i = 0; i < lines.Count; i++)
-            _panelLayer.Text("system", lines[i], px + 6f, py + 12f + i * lineH, 8f, white);
+            if (_systemFont != null)
+                _systemFont.Draw(_panelLayer, "system_font", lines[i], px + 6f, py + 4f + i * lineH, scale: 8f / 12f);
+            else
+                _panelLayer.Text("system", lines[i], px + 6f, py + 12f + i * lineH, 8f, white);
         if (manualTopic >= 0 && (Content.Data("manual")?["topics"] as JsonArray)?[manualTopic] is JsonObject topic)
         {
             float scale = lineH / 13f;
@@ -198,32 +204,32 @@ public sealed class FieldMenuController
     {
         _listVisible = visible;
         if (!visible) _menuOverlay.ClearLayer("menu_list");
-        else { _listPresenter.Compose(_listLayer, "labels", "cursor", "system"); _menuOverlay.SetLayer("menu_list", _listLayer); }
+        else { _listPresenter.Compose(_listLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
     }
 
     private void SetList(MenuListPage p)
     {
         _listPresenter.Set(p.Entries, p.Chosen, p.Header, p.Help, p.Note, p.Prompt, p.Titled, p.Sub, p.Kinds, p.Cost, p.Icons, p.HeaderDimmed, p.Buttons);
-        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", "system"); _menuOverlay.SetLayer("menu_list", _listLayer); }
+        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
     }
 
     private void SetListPrompt(string[] rows, int cursor, (int X, int Y) prompt)
     {
         _listPresenter.Set(rows, cursor, prompt: prompt);
-        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", "system"); _menuOverlay.SetLayer("menu_list", _listLayer); }
+        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
     }
 
     private void SetBagVisible(bool visible)
     {
         _bagVisible = visible;
         if (!visible) _menuOverlay.ClearLayer("gadget_bag");
-        else { _bagPresenter.Compose(_bagLayer, "labels", "cursor", "system"); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
+        else { _bagPresenter.Compose(_bagLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
     }
 
     private void SetBag(IReadOnlyList<GadgetBagEntry> entries, int cursor, int[] carried)
     {
         _bagPresenter.Set(entries, cursor, carried);
-        if (_bagVisible) { _bagPresenter.Compose(_bagLayer, "labels", "cursor", "system"); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
+        if (_bagVisible) { _bagPresenter.Compose(_bagLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
     }
 
     public bool Open => _visible;

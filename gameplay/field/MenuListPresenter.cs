@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Wol.Engine.Display;
 using Wol.Engine.Imaging;
+using Wol.Games.Vagrant.Installation;
 
 namespace Wol.Games.Vagrant.Field;
 
@@ -58,12 +59,19 @@ public sealed class MenuListPresenter
         _note = note ?? ("", "");
     }
 
-    public void Compose(OverlayLayer layer, string labelsAtlasId, string cursorAtlasId, string fontId)
+    public void Compose(OverlayLayer layer, string labelsAtlasId, string cursorAtlasId, string fontId, DialogueConversion.FontSheet? fontSheet = null)
     {
         layer.Clear();
         layer.Pin(OverlayPin.Right);
-        void Bar(int row, float left, Rgba32 from, Rgba32 to) => layer.Gradient(left, 18 + 16 * row, 320 - left, 12, from, to);
-        void Name(string text, float x, int row, Rgba32? colour = null) => layer.Text(fontId, text, x, 18 + 16 * row + 13, 12, colour ?? White);
+        void Bar(int row, float left, Rgba32 from, Rgba32 to) { if (320f - left > 0.5f) layer.Gradient(left, 18 + 16 * row, 320 - left, 12, from, to); }
+        void DrawText(string text, float x, float baselineY, Rgba32 colour)
+        {
+            if (fontSheet != null)
+                fontSheet.Draw(layer, fontId, text, x, baselineY - DialogueConversion.Cell, new Vector4(colour.Red / 255f, colour.Green / 255f, colour.Blue / 255f, colour.Alpha / 255f));
+            else
+                layer.Text(fontId, text, x, baselineY, 12, colour);
+        }
+        void Name(string text, float x, int row, Rgba32? colour = null) => DrawText(text, x, 18 + 16 * row + 13, colour ?? White);
 
         if (_prompt is { } at)
         {
@@ -71,8 +79,9 @@ public sealed class MenuListPresenter
             {
                 bool lit = i == _chosen;
                 float top = at.Top + 16 * i;
-                layer.Gradient(at.Left, top, 320 - at.Left, 12, lit ? ChosenLight : BarDark, lit ? ChosenDark : BarLight);
-                layer.Text(fontId, _entries[i], at.Left + 6, top + 13, 12, White);
+                if (320f - at.Left > 0.5f)
+                    layer.Gradient(at.Left, top, 320 - at.Left, 12, lit ? ChosenLight : BarDark, lit ? ChosenDark : BarLight);
+                DrawText(_entries[i], at.Left + 6, top + 13, White);
             }
             if (_chosen >= 0 && _chosen < _entries.Count)
                 layer.Sprite(cursorAtlasId, 31, 44, 17, 20, at.Left - 14, at.Top + 16 * _chosen - 10, 17, 20);
@@ -141,7 +150,7 @@ public sealed class MenuListPresenter
             layer.Sprite(labelsAtlasId, 93, 151, 52, 7, 10, 182, 52, 7);
             var lines = _help.Split('\n');
             for (int i = 0; i < lines.Length && i < 4; i++)
-                layer.Text(fontId, lines[i], 16, 190 + 13 * i + 12, 12, White);
+                DrawText(lines[i], 16, 190 + 13 * i + 12, White);
         }
     }
 }

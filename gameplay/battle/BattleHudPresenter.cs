@@ -317,11 +317,11 @@ public sealed class BattleHudPresenter
         layer.Rect(x, y, 66, 5, Track);
         int length = BattleHudState.BarLength(value, most);
         if (length <= 0) return;
-        layer.Gradient(x + 1, y + 1, length, 3, Lerp(colour, Light, length / 64f), colour);
+        if (length > 0.5f) layer.Gradient(x + 1, y + 1, length, 3, Lerp(colour, Light, length / 64f), colour);
     }
 
     private static readonly Vector2[] PointerPoints = { new(-8, -8), new(0, -11), new(7, -8), new(10, 0), new(7, 7), new(0, 10), new(-8, 7), new(-11, 0) };
-    private static readonly Vector2[] PointerUvs = { new(48, 48), new(64, 48), new(64, 64), new(48, 64) };
+    private static readonly Vector2[] PointerUvs = { new(48 / 256f, 48 / 224f), new(64 / 256f, 48 / 224f), new(48 / 256f, 64 / 224f), new(64 / 256f, 64 / 224f) };
     private static readonly (float X, float Y, float W, float H)[] BalloonCorners = { (-6, -22, 24, 23), (-17, -22, 24, 23), (-10, -29, 30, 30), (-19, -29, 28, 30), (-9, -16, 20, 13), (-10, -16, 20, 13) };
     private static readonly (float X, float Y, float W, float H)[] BalloonTexels = { (64, 16, 24, 23), (64, 16, 24, 23), (121, 17, 30, 30), (121, 17, 30, 30), (160, 17, 20, 13), (160, 17, 20, 13) };
     private static readonly (int X, int Y)[] MarkOffsets = { (-2, -16), (-14, -16), (0, -21), (-7, -21) };
@@ -345,8 +345,8 @@ public sealed class BattleHudPresenter
                         {
                             point + PointerPoints[index],
                             point + PointerPoints[(index + 2) & 7],
-                            point + PointerPoints[(index + 4) & 7],
                             point + PointerPoints[(index + 6) & 7],
+                            point + PointerPoints[(index + 4) & 7],
                         }, PointerUvs);
                     continue;
                 }

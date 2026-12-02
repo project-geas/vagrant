@@ -42,7 +42,7 @@ public sealed partial class EventInterpreter : FlowStateSchema<EventInterpreter,
     private readonly List<int> _restarts = new();
     private readonly List<(PresentationReceipt Id, Func<bool> Done)> _waits = new();
     private readonly List<PresentationReceipt> _completions = new();
-    private readonly HashSet<PresentationReceipt> _hostWaits = new();
+    private readonly Dictionary<PresentationReceipt, string> _hostWaits = new();
 
     public bool Loaded => _runtime != null;
     public bool MainActive => Active(0);
@@ -52,7 +52,7 @@ public sealed partial class EventInterpreter : FlowStateSchema<EventInterpreter,
     public bool Skippable { get; private set; }
     public bool SkipRequested { get; private set; }
     public int Skips { get; private set; }
-    public string Pending => $"waits [{string.Join(", ", _waits.ConvertAll(w => $"{_flows[w.Id.Slot]}.{w.Id.Command}"))}] completions {_completions.Count}";
+    public string Pending => $"waits [{string.Join(", ", _waits.ConvertAll(w => $"{_flows[w.Id.Slot]}.{w.Id.Command}"))}] host [{string.Join(", ", _hostWaits.Values)}] completions {_completions.Count}";
 
     /// <summary>The retail state flags, by index.</summary>
     public readonly int[] Flags = new int[FlagCount];
@@ -403,7 +403,7 @@ public sealed partial class EventInterpreter : FlowStateSchema<EventInterpreter,
                 }
                 else if (command.Field is PictureSet { Blend: ScreenPictureBlend.Wipe } wipe)
                     output = command with { Field = DrawWipe(wipe) };
-                if (receipt.Awaited) _hostWaits.Add(receipt);
+                if (receipt.Awaited) _hostWaits[receipt] = $"{command.Type}({output.Field?.GetType().Name ?? "none"})";
                 _host.Present(receipt, output);
                 break;
         }

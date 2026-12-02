@@ -275,8 +275,8 @@ public partial class FullGameValidation : Node
                     {
                         _crateId = firstCrate.Id;
                         _crateBeforeTile = (firstCrate.X, firstCrate.Z);
-                        // Position Ashley on an adjacent floor tile facing the crate
-                        foreach (var (dx, dz, face) in new[] { (0, 1, 0f), (-1, 0, 1024f), (0, -1, 2048f), (1, 0, 3072f) })
+                        // Position Ashley on an adjacent floor tile facing the crate (0=-Z, 1024=-X, 2048=+Z, 3072=+X)
+                        foreach (var (dx, dz, face) in new[] { (0, 1, 0f), (1, 0, 1024f), (0, -1, 2048f), (-1, 0, 3072f) })
                         {
                             var cand = new System.Numerics.Vector3((firstCrate.X + dx) * 128 + 64, 0, (firstCrate.Z + dz) * 128 + 64);
                             if (field.FloorAt(cand) is { } fy && MathF.Abs(fy - firstCrate.Bottom) <= 64f)
@@ -319,7 +319,7 @@ public partial class FullGameValidation : Node
                 int cx = ct[0]!.GetValue<int>(), cz = ct[1]!.GetValue<int>();
                 int facing = chest["facing"]?.GetValue<int>() ?? 0;
                 int quad = (facing / 1024) & 3;
-                int ax = cx - (quad == 1 ? 1 : quad == 3 ? -1 : 0);
+                int ax = cx - (quad == 1 ? -1 : quad == 3 ? 1 : 0);
                 int az = cz - (quad == 0 ? -1 : quad == 2 ? 1 : 0);
                 var aPos = new System.Numerics.Vector3(ax * 128 + 64, 0, az * 128 + 64);
                 aPos.Y = field.FloorAt(aPos) ?? 0;

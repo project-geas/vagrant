@@ -583,11 +583,14 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         Battle.Felled += (felled, action) =>
         {
             Record.RecordKill(felled.Class, felled.MaxHp, action, Battle.Ashley?.Category);
-            if (FieldInventory.RollDrop(felled.Drops, felled.DropItems, n => Random.Shared.Next(n)) is { } loot)
-                _dropped.Add(loot);
             _reclaimCheck = true;
         };
-        Battle.Defeated += _ => ((IFieldHost)this).CheckConditions(0x08);
+        Battle.Defeated += defeated =>
+        {
+            if (FieldInventory.RollDrop(defeated.Drops, defeated.DropItems, n => Random.Shared.Next(n)) is { } loot)
+                _dropped.Add(loot);
+            ((IFieldHost)this).CheckConditions(0x08);
+        };
         Battle.AshleyActed += () => _reclaimCheck = true;
         Spawn("slot:0", 0, _arrival.X, _arrival.Z);
         if (Player is { } ashley)
@@ -1202,13 +1205,20 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     bool IFieldHost.ReadWalkHeld() => _host.IsActionPressed("ps_r2");
     int IFieldHost.ReadCameraTurn() => (_host.IsActionPressed("ps_l1") ? 1 : 0) - (_host.IsActionPressed("ps_r1") ? 1 : 0);
     void IFieldHost.HaltPlayer() => _control?.Halt();
+    private static (int X, int Z, int Quadrant) Front(FieldActor ashley)
+    {
+        var pos = ashley.MapPosition;
+        int quadrant = (int)MathF.Floor(((ashley.Facing + 512f) % 4096f + 4096f) % 4096f / 1024f) & 3;
+        int x = (int)MathF.Floor(pos.X / 128f) + (quadrant == 1 ? -1 : quadrant == 3 ? 1 : 0);
+        int z = (int)MathF.Floor(pos.Z / 128f) + (quadrant == 0 ? -1 : quadrant == 2 ? 1 : 0);
+        return (x, z, quadrant);
+    }
+
     void IFieldHost.Interact()
     {
         if (Player is not { } ashley) return;
         var pos = ashley.MapPosition;
-        int quadrant = (int)MathF.Floor(((ashley.Facing + 512f) % 4096f + 4096f) % 4096f / 1024f) & 3;
-        int x = (int)MathF.Floor(pos.X / 128f) + (quadrant == 1 ? 1 : quadrant == 3 ? -1 : 0);
-        int z = (int)MathF.Floor(pos.Z / 128f) + (quadrant == 0 ? -1 : quadrant == 2 ? 1 : 0);
+        var (x, z, quadrant) = Front(ashley);
         var nearest = FieldSession.FindInteractableActor(ashley, pos, ashley.Facing, Actors.Values,
             a => a.Flags, a => a.MapPosition, p => ashley.FacingToward(p));
         if (nearest != null)
@@ -1281,11 +1291,24 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                     return;
                 }
                 chest["lock"] = 0;
-                if (chest["lid"]?.GetValue<int>() is int chestLid && chestLid >= 0) _mechanics.OpenLid(chestLid, false);
-                if (FieldInventory.ChestContents(chest).Count == 0) { _events.Flags[0x3C0 + index] = 1; return; }
-                _menuChest = chest;
-                foreach (var id in Actors.Keys) _field.SetActorAnimationSpeed(id, 0f);
-                _menu.OpenChest();
+                if (FieldInventory.ChestContents(chest).Count == 0)
+                {
+                    _events.Flags[0x3C0 + index] = 1;
+                    if (chest["lid"]?.GetValue<int>() is int emptyLid && emptyLid >= 0) _mechanics.OpenLid(emptyLid, false);
+                    return;
+                }
+                void OpenChestBag()
+                {
+                    _menuChest = chest;
+                    foreach (var id in Actors.Keys) _field.SetActorAnimationSpeed(id, 0f);
+                    _menu.OpenChest();
+                }
+                if (chest["lid"]?.GetValue<int>() is int chestLid && chestLid >= 0)
+                {
+                    _mechanics.OpenLid(chestLid, false);
+                    _afterLid = (chestLid, OpenChestBag);
+                }
+                else OpenChestBag();
                 return;
             }
         }
@@ -2079,7 +2102,71 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _field.SetScreenFade(ScreenFadeMode.Subtract, 0f, 8f / 255f / 2f);
         return true;
     }
-    string IFieldMenuHost.Cast(int spell, Action? onCast) => Battle != null && _control != null ? Battle.Cast(spell, _control, onCast) : "Not now.";
+    string IFieldMenuHost.Cast(int spell, Action? onCast)
+    {
+        if (Battle == null || _control == null || Player is not { } ashley) return "Not now.";
+        if (FieldSession.TryFieldSpell(
+            _content, spell, Battle.Ashley, i => FieldSession.RetailMessage(_content, i),
+            visual =>
+            {
+                foreach (var (tx, tz) in _traps.RevealTargets(TrapsCleared))
+                {
+                    var centre = new Vector3(tx, 0f, tz);
+                    centre.Y = FloorAt(centre) ?? 0f;
+                    if (SpawnEffect(visual, ashley, null, point: centre) is { } fx) Battle.HideHudFor(fx);
+                }
+            },
+            () => _mechanics.Platforms.Select(p => p.Position + new Vector3(0f, p.Top, 0f)).ToList(),
+            (visual, point) => { if (SpawnEffect(visual, ashley, null, point: point) is { } fx) Battle.HideHudFor(fx); },
+            cost => Unseal(ashley, cost),
+            onCast) is { } handled)
+            return handled;
+        return Battle.Cast(spell, _control, onCast);
+    }
+
+    private string Unseal(FieldActor ashley, int cost)
+    {
+        if (Battle?.Ashley is not { } caster) return "Not now.";
+        if (caster.Mp < cost) return "Not enough MP.";
+        if (caster.Has(BattleStatus.Silence)) return "Ashley cannot cast while silenced.";
+        var (x, z, quadrant) = Front(ashley);
+        JsonObject? seal = null;
+        bool breakable = false;
+        if (RoomDocument?["locks"] is JsonArray locks)
+        {
+            foreach (var node in locks)
+            {
+                if (node is not JsonObject record || record["tile"] is not JsonArray tile || tile.Count < 2) continue;
+                if ((tile[0]?.GetValue<int>() ?? -1) != x || (tile[1]?.GetValue<int>() ?? -1) != z) continue;
+                seal = record;
+                breakable = (record["lock"]?.GetValue<int>() ?? 0) is 2 or 3;
+            }
+        }
+        if (RoomDocument?["chests"] is JsonArray chests)
+        {
+            foreach (var node in chests)
+            {
+                if (node is not JsonObject chest || chest["tile"] is not JsonArray tile || tile.Count < 2) continue;
+                int index = chest["index"]?.GetValue<int>() ?? 0;
+                if ((tile[0]?.GetValue<int>() ?? -1) != x || (tile[1]?.GetValue<int>() ?? -1) != z || (chest["facing"]?.GetValue<int>() ?? 0) / 1024 != quadrant) continue;
+                seal = chest;
+                breakable = (chest["lock"]?.GetValue<int>() ?? 0) is 2 or 3 && _events.Flags[0x3C0 + index] == 0;
+            }
+        }
+        if (seal == null) return "There is no magic seal here.";
+        caster.Mp -= cost;
+        if (!breakable || !Battle.Unseals(caster))
+        {
+            var place = new Vector3(x * 128 + 64, 0, z * 128 + 64);
+            place.Y = FloorAt(place) ?? 0;
+            Battle.Number(null, "Miss", place);
+            return "";
+        }
+        seal["lock"] = 0;
+        ((IFieldEventHost)this).PlaySound("effect_63_p128", 127, 0);
+        ((IFieldEventHost)this).PlaySound("effect_64_p128", 127, 0);
+        return "";
+    }
     string IFieldMenuHost.UseArt(int art) => Battle != null && _control != null ? Battle.Art(art, _control) : "Not now.";
     void IFieldMenuHost.ReclaimArt(int art) { if (!Inventory.Arts.Contains(art)) Inventory.Arts.Add(art); }
     void IFieldMenuHost.ReclaimAbility(int id) { if (!Inventory.Abilities.Contains(id)) Inventory.Abilities.Add(id); Record.AbilitiesReclaimed++; Battle?.Assign(Inventory.Abilities, Inventory.ChainButtons, Inventory.DefenseButtons); }

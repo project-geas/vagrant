@@ -403,9 +403,9 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             _minimap.Step30Hz();
             _minimap.Set(Controlled && HudShown && !_menu.Open && !_session.ShortcutOpen && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround, Gameplay.Yaw, Battle?.Drawn == true);
         }
+        _field.AdvancePresentation();
         ApplyCamera();
         ShowRoomGroups();
-        _field.AdvancePresentation();
         bool staged = _field.CameraScriptMode && !Controlled;
         float projection = staged ? EventProjection : Gameplay.Projection;
         float far = staged ? _eventFar : 4096f;
@@ -514,6 +514,8 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _lookAround = false;
         _hideFirstPerson = false;
         _roomNear = -1f;
+        _eventNear = 64f;
+        _eventFar = 4096f;
         _rain.Clear();
         EnteredMarker = -1;
         Actors.Clear();
@@ -584,6 +586,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 _dropped.Add(loot);
             _reclaimCheck = true;
         };
+        Battle.Defeated += _ => ((IFieldHost)this).CheckConditions(0x08);
         Battle.AshleyActed += () => _reclaimCheck = true;
         Spawn("slot:0", 0, _arrival.X, _arrival.Z);
         if (Player is { } ashley)
@@ -1148,6 +1151,8 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             Ceiling = _collision.CeilingAt,
         };
         Gameplay.Place(ashley.MapPosition);
+        if (!_events.MainActive && !_events.ChainPending && !_events.TransitionPending)
+            _events.Unload();
         Controlled = true;
     }
     bool IFieldHost.StepMenu(Func<string, bool> pressed) => _menu.Step(pressed);
@@ -1963,7 +1968,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
 
     void IFieldHost.CheckConditions(int kind)
     {
-        if (_events.Loaded) return;
+        if (_events.MainActive) return;
         if (_conditions.Evaluate(Zone, Map, kind, this) is { } eventName) StartEvent(eventName);
     }
     int IFieldHost.PlatformLevelUnderPlayer() => Player != null && _mechanics.PlatformUnder(Player.MapPosition) is >= 0 and int plat ? plat + 2 : 0;

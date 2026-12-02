@@ -409,8 +409,9 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         bool staged = _field.CameraScriptMode && !Controlled;
         float projection = staged ? EventProjection : Gameplay.Projection;
         float far = staged ? _eventFar : 4096f;
+        float near = staged ? _eventNear : 64f;
         _field.UpdateRoomNearFaces(
-            projection, far, 64f, MapConversion.UnitsPerMetre, _hideFirstPerson,
+            projection, far, near, MapConversion.UnitsPerMetre, _hideFirstPerson,
             Ps1GteProjection.Project, Ps1GteProjection.GpuDrops);
         foreach (var actor in Actors.Values)
         {

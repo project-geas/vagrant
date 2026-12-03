@@ -151,7 +151,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     private readonly Dictionary<FieldActor, (int Frames, Vector3 Light)> _fading = new();
     private readonly Dictionary<FieldActor, (int Mode, int Frames, bool Tinted, Vector3 Light)> _materialising = new();
     private readonly Dictionary<string, int> _roomActorIndex = new(StringComparer.Ordinal);
-    private (int Lid, Action Then)? _afterLid;
+    private (int Lid, int Other, Action Then)? _afterLid;
     private readonly List<TextureFrameAnim> _textureFrames = new();
     private sealed class TextureFrameAnim
     {
@@ -1167,7 +1167,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     void IFieldHost.StepAfterLid()
     {
         if (_afterLid is not { } pending) return;
-        if (_mechanics.IsAnimationRunning(pending.Lid)) return;
+        if (_mechanics.IsAnimationRunning(pending.Lid, pending.Other)) return;
         _afterLid = null;
         pending.Then();
     }
@@ -1189,7 +1189,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 ? row[rank]?.GetValue<int>() ?? int.MaxValue : int.MaxValue);
         var reqs = ReadIntArray(_content.Data("battle_abilities")?["requirements"] as JsonArray);
         bool ability = reqs.Length > 0 && Record.AbilityDue(reqs);
-        if (art >= 0 || ability) _menu.OpenReclaim(art, ability);
+        if (art >= 0 || ability)
+        {
+            if (Player is { } ashley) SpawnEffect(20, ashley, ashley);
+            _menu.OpenReclaim(art, ability);
+        }
     }
     bool IFieldHost.StepShortcuts() =>
         _session.StepShortcuts(
@@ -1235,6 +1239,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             {
                 if (node is not JsonObject record || record["tile"] is not JsonArray tile || tile.Count < 2) continue;
                 int tx = tile[0]?.GetValue<int>() ?? -1, tz = tile[1]?.GetValue<int>() ?? -1, span = record["kind"]?.GetValue<int>() ?? 0;
+                int link = record["linked"]?.GetValue<int>() ?? -1;
                 var second = FieldSession.LockSecondTile(tx, tz, span);
                 if (((tx, tz) != (x, z) && second != (x, z)) || (record["opened"]?.GetValue<bool>() ?? false)) continue;
                 if (!FieldSession.TryUnlock(record["lock"]?.GetValue<int>() ?? 0, record["key"]?.GetValue<int>() ?? 0, true, Inventory,
@@ -1249,15 +1254,39 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 }
                 if (msg.Length > 0) { _systemBox.Open(4, 0, true); _systemBox.Text = msg; _messageFrames = 90; }
                 record["lock"] = 0;
-                record["opened"] = true;
-                if (record["animation"]?.GetValue<int>() is int doorAnim && doorAnim >= 0)
-                    _mechanics.TriggerAnimation(doorAnim, true);
-                for (int part = 0; part < (span is >= 4 and <= 7 ? 2 : 1); part++)
+                ((IFieldEventHost)this).PlaySound("effect_29_p128", 127, 0);
+                ((IFieldEventHost)this).PlaySound("effect_30_p128", 127, 0);
+                // Lock 0 means unlocked, not physically open (0x80073b9c). Byte 9 names the room animation that
+                // opens the door, not a geometry group (0x8008bf98); the collision changes once that animation
+                // ends (0x8008c200). A linked leaf stands open with it.
+                var paired = link >= 0 && link < locks.Count && locks[link] is JsonObject linked && (linked["enabled"]?.GetValue<bool>() ?? false)
+                    ? linked : null;
+                int doorAnim = record["object"]?.GetValue<int>() ?? -1;
+                int pairedAnim = paired?["object"]?.GetValue<int>() ?? -1;
+                if (doorAnim >= 0) _mechanics.OpenLid(doorAnim, false);
+                if (pairedAnim >= 0) _mechanics.OpenLid(pairedAnim, false);
+                void OpenDoorCollision()
                 {
-                    int dx = part == 0 ? 0 : span == 5 ? 1 : span == 7 ? -1 : 0;
-                    int dz = part == 0 ? 0 : span == 4 ? -1 : span == 6 ? 1 : 0;
-                    _collision.ToggleTileBlock(tx + dx, tz + dz);
+                    foreach (var opened in paired == null ? new[] { record } : new[] { record, paired })
+                    {
+                        opened["opened"] = true;
+                        if (opened["tile"] is not JsonArray at || at.Count < 2) continue;
+                        int kind = opened["kind"]?.GetValue<int>() ?? 0;
+                        int ox = at[0]?.GetValue<int>() ?? 0, oz = at[1]?.GetValue<int>() ?? 0;
+                        for (int part = 0; part < (kind is >= 4 and <= 7 ? 2 : 1); part++)
+                        {
+                            int dx = part == 0 ? 0 : kind == 5 ? 1 : kind == 7 ? -1 : 0;
+                            int dz = part == 0 ? 0 : kind == 4 ? -1 : kind == 6 ? 1 : 0;
+                            _collision.ToggleTileBlock(ox + dx, oz + dz);
+                        }
+                    }
                 }
+                if (doorAnim >= 0)
+                {
+                    _control?.Halt();
+                    _afterLid = (doorAnim, pairedAnim, OpenDoorCollision);
+                }
+                else OpenDoorCollision();
                 return;
             }
         }
@@ -1273,10 +1302,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if (index >= 0x40)
                 {
                     ContainerLocation = index;
-                    if (chest["lid"]?.GetValue<int>() is int boxLid && boxLid >= 0)
+                    if (chest["object"]?.GetValue<int>() is int boxLid && boxLid >= 0)
                     {
+                        _control?.Halt();
                         _mechanics.OpenLid(boxLid, false);
-                        _afterLid = (boxLid, () => _menu.OpenContainer());
+                        _afterLid = (boxLid, -1, () => _menu.OpenContainer());
                     }
                     else _menu.OpenContainer();
                     return;
@@ -1294,7 +1324,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if (FieldInventory.ChestContents(chest).Count == 0)
                 {
                     _events.Flags[0x3C0 + index] = 1;
-                    if (chest["lid"]?.GetValue<int>() is int emptyLid && emptyLid >= 0) _mechanics.OpenLid(emptyLid, false);
+                    if (chest["object"]?.GetValue<int>() is int emptyLid && emptyLid >= 0) _mechanics.OpenLid(emptyLid, false);
                     return;
                 }
                 void OpenChestBag()
@@ -1303,10 +1333,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                     foreach (var id in Actors.Keys) _field.SetActorAnimationSpeed(id, 0f);
                     _menu.OpenChest();
                 }
-                if (chest["lid"]?.GetValue<int>() is int chestLid && chestLid >= 0)
+                if (chest["object"]?.GetValue<int>() is int chestLid && chestLid >= 0)
                 {
+                    _control?.Halt();
                     _mechanics.OpenLid(chestLid, false);
-                    _afterLid = (chestLid, OpenChestBag);
+                    _afterLid = (chestLid, -1, OpenChestBag);
                 }
                 else OpenChestBag();
                 return;
@@ -2013,7 +2044,8 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         Controlled = false;
         _field.SetScreenFade(ScreenFadeMode.Subtract, 0f, 8f / 255f / 2f);
     }
-    bool IFieldHost.HasFloorSupportUnderPlayer() => Player != null && FloorAt(Player.MapPosition) != null;
+    bool IFieldHost.HasFloorSupportUnderPlayer() =>
+        Player != null && (_mechanics.PlatformTop(Player.MapPosition) != null || _crates.CrateTop(Player.MapPosition) != null);
     void IFieldHost.FallInPit()
     {
         if (Battle?.Ashley is not { } ashley || Player is not { } p) return;

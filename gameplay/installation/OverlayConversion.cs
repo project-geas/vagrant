@@ -19,6 +19,11 @@ namespace Wol.Games.Vagrant.Installation;
 /// 1142.GIM, the story card that reads "11:42 A.M.", 17 is N_LEA.GIM, the "Lea Monde" card, and 33 is
 /// MAIN03.GIM, the title's logo. The rest are the staff credits, the publisher logos, the other story cards and
 /// the ending pictures.
+/// <para>
+/// The story's text is pictures as well, so none of it has to be typeset: the narration pages are whole screens
+/// (overlay 22 VKP_2, 23 VKP_1 and 24 VKP_0, one layer each), and the location cards are 320x45 strips drawn at
+/// (0, 190) - overlay 13 ENKEI, 26 HEADQUAT, 27 DEMOENK, 30 ENKEI2 and 34 EPI_INF.
+/// </para>
 /// </remarks>
 public sealed class OverlayConversion
 {

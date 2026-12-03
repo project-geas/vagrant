@@ -21,8 +21,14 @@ namespace Wol.Games.Vagrant.Installation;
 /// the ending pictures.
 /// <para>
 /// The story's text is pictures as well, so none of it has to be typeset: the narration pages are whole screens
-/// (overlay 22 VKP_2, 23 VKP_1 and 24 VKP_0, one layer each), and the location cards are 320x45 strips drawn at
-/// (0, 190) - overlay 13 ENKEI, 26 HEADQUAT, 27 DEMOENK, 30 ENKEI2 and 34 EPI_INF.
+/// (overlay 22 VKP_2, 23 VKP_1 and 24 VKP_0, one page each, though an overlay may carry more than one), and the
+/// location cards are 320x45 strips - overlay 13 ENKEI, 26 HEADQUAT, 27 DEMOENK, 30 ENKEI2 and 34 EPI_INF.
+/// </para>
+/// <para>
+/// A layer as tall as the screen is drawn at the top of it and a shorter one at the bottom, so the location cards'
+/// strips land at (0, 224 - 45). The room scripts ask for them: opcode 16 loads an overlay by id, and the story's
+/// rooms are MAP172 (the "11:42 A.M." card and a narration page), MAP211 (the "Lea Monde" card and a narration
+/// page) and MAP213 (a location card).
 /// </para>
 /// </remarks>
 public sealed class OverlayConversion

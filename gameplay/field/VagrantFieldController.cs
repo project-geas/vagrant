@@ -93,6 +93,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     private readonly MinimapPresenter _minimap;
     private readonly HudLetteringLayout? _lettering;
     private readonly DialogueConversion.FontSheet? _dialogueFont;
+    private readonly RasterImage? _paper;
     private readonly VagrantSoundDriver _driver;
     private readonly VibrationDriver _vibration;
 
@@ -231,6 +232,8 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _dialogueFont = _content.Data("dialogue_font") is JsonObject df && BindOverlayAtlas(_dialogueOverlay, "dialogue_font", "dialogue_font_image")
             ? new DialogueConversion.FontSheet(df)
             : null;
+        _paper = _content.Image("dialogue_paper");
+        BindOverlayAtlas(_dialogueOverlay, "dialogue_paper", "dialogue_paper");
 
         BindOverlayAtlas(_minimapOverlay, "cursor", "hud_cursor");
 
@@ -1957,9 +1960,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 pts[i] = origin + centre + (b.Mesh.Points[i] - centre) * t;
                 shadowPts[i] = pts[i] + new Vector2(2f, 2f);
             }
-            var shadowCol = new Rgba32(28, 28, 32, 180);
-            byte fillR = (byte)(206 * b.Shade), fillG = (byte)(206 * b.Shade), fillB = (byte)(208 * b.Shade);
-            var fillCol = new Rgba32(fillR, fillG, fillB, 255);
+            var shadowCol = new Rgba32(0, 0, 0, 255);
             var edgeCol = new Rgba32((byte)(32 * b.Shade), (byte)(32 * b.Shade), (byte)(36 * b.Shade), 255);
             foreach (var face in b.Mesh.Faces)
             {
@@ -1968,17 +1969,35 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if (face.Length >= 4 && ValidTri(shadowPts[face[1]], shadowPts[face[3]], shadowPts[face[2]]))
                     _balloonLayer.Polygon(new[] { shadowPts[face[1]], shadowPts[face[3]], shadowPts[face[2]] }, shadowCol);
             }
+            // The console filled the shape with the disc's paper tile, repeated every 64 screen pixels, so each face
+            // is cut from the paper and the mottling shows through it.
+            var paperTint = new Vector4(b.Shade, b.Shade, b.Shade, 1f);
             foreach (var face in b.Mesh.Faces)
             {
                 if (face.Length >= 3 && ValidTri(pts[face[0]], pts[face[1]], pts[face[2]]))
-                    _balloonLayer.Polygon(new[] { pts[face[0]], pts[face[1]], pts[face[2]] }, fillCol);
+                    Paper(pts[face[0]], pts[face[1]], pts[face[2]]);
                 if (face.Length >= 4 && ValidTri(pts[face[1]], pts[face[3]], pts[face[2]]))
-                    _balloonLayer.Polygon(new[] { pts[face[1]], pts[face[3]], pts[face[2]] }, fillCol);
+                    Paper(pts[face[1]], pts[face[3]], pts[face[2]]);
             }
             var edgeCols = new[] { edgeCol, edgeCol };
             foreach (var (from, to) in b.Mesh.Edges)
                 if (from < pts.Length && to < pts.Length)
                     _balloonLayer.Polyline(new[] { pts[from], pts[to] }, edgeCols, 1f);
+
+            void Paper(Vector2 a, Vector2 c, Vector2 d)
+            {
+                if (_paper == null)
+                {
+                    _balloonLayer.Polygon(new[] { a, c, d }, new Rgba32((byte)(206 * b.Shade), (byte)(206 * b.Shade), (byte)(208 * b.Shade), 255));
+                    return;
+                }
+                // The overlay draws a quad from its first, second, fourth and third points, so the triangle's last
+                // point is repeated and the paper's uvs follow the screen.
+                _balloonLayer.Quad("dialogue_paper", new[] { a, c, d, d },
+                    new[] { Uv(a), Uv(c), Uv(d), Uv(d) },
+                    new[] { paperTint, paperTint, paperTint, paperTint });
+            }
+            Vector2 Uv(Vector2 point) => new(point.X / _paper!.Width, point.Y / _paper!.Height);
 
             if (t >= 0.85f && b.Text.Length > 0)
             {

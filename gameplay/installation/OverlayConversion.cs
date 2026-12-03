@@ -14,6 +14,12 @@ namespace Wol.Games.Vagrant.Installation;
 /// (page column + 2) &lt;&lt; 8 | strip row &lt;&lt; 2 | quarter. Layer type 0 is 4-bit with its own 16 colours;
 /// types 1 and 2 are 8-bit through the first or second 256-colour palette.
 /// </summary>
+/// <remarks>
+/// The overlay ids the field engine's file table (BATTLE.PRG 0x82E08) gives name the game's pictures: 16 is
+/// 1142.GIM, the story card that reads "11:42 A.M.", 17 is N_LEA.GIM, the "Lea Monde" card, and 33 is
+/// MAIN03.GIM, the title's logo. The rest are the staff credits, the publisher logos, the other story cards and
+/// the ending pictures.
+/// </remarks>
 public sealed class OverlayConversion
 {
     public const int TileWidth = 64, TileHeight = 15;

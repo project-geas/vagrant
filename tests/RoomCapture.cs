@@ -15,7 +15,10 @@ namespace Wol.Games.Vagrant.Tests;
 /// Captures the shipping field in one room, so it can be compared with retail footage: the room, the place
 /// Ashley stands in, the way she faces and the frames that follow. <c>--room=zone,map</c>, <c>--at=x,z</c>
 /// (a tile), <c>--yaw=degrees</c>, <c>--frames=count</c> (how long to settle), <c>--dismiss=count</c> (how long
-/// to press the button, which closes a room script's dialogue and hands the player back), <c>--capture=path</c>
+/// to press the button, which closes a room script's dialogue and hands the player back), <c>--walk=count</c>
+/// (how long to walk, so the room's script finishes), <c>--hud=1</c> (hold the field's own HUD up while the script
+/// runs), <c>--menu=1</c> (open the command menu with the triangle, the way the player opens it), <c>--menu-item=1</c>
+/// (pick Items from it, which opens the gadget bag), <c>--capture=path</c>
 /// and <c>--install-root=path</c>.
 /// </summary>
 public partial class RoomCapture : Node
@@ -30,6 +33,8 @@ public partial class RoomCapture : Node
     private int _dismiss;
     private int _walk;
     private bool _hud;
+    private bool _menu;
+    private bool _menuItem;
     private int _frame;
     private int _stage;
     private int _stageFrame;
@@ -49,6 +54,8 @@ public partial class RoomCapture : Node
             else if (arg.StartsWith("--dismiss=", StringComparison.Ordinal)) _dismiss = int.Parse(arg["--dismiss=".Length..]);
             else if (arg.StartsWith("--walk=", StringComparison.Ordinal)) _walk = int.Parse(arg["--walk=".Length..]);
             else if (arg.StartsWith("--hud=", StringComparison.Ordinal)) _hud = arg["--hud=".Length..] == "1";
+            else if (arg.StartsWith("--menu=", StringComparison.Ordinal)) _menu = arg["--menu=".Length..] == "1";
+            else if (arg.StartsWith("--menu-item=", StringComparison.Ordinal)) _menuItem = arg["--menu-item=".Length..] == "1";
         }
         string saves = Path.Combine(Path.GetTempPath(), "vagrant-room-capture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(saves);
@@ -107,7 +114,12 @@ public partial class RoomCapture : Node
                 // Walking lets a room's script finish, which hands the field's own HUD back.
                 if (_walk > 0 && since == _dismiss + 1) Input.ActionPress("ps_up");
                 if (_walk > 0 && since == _dismiss + _walk) Input.ActionRelease("ps_up");
-                if (since < _dismiss + _walk + _frames) return;
+                // The gadget bag opens with the triangle, the way the player opens it in the field.
+                int menu = _dismiss + _walk + 30;
+                if (_menu && since == menu) { Input.ActionPress("ps_triangle"); CallDeferred(nameof(ReleaseAction), "ps_triangle"); }
+                // The command menu opens on Items, so the circle picks the gadget bag.
+                if (_menuItem && since == menu + 20) { Input.ActionPress("ps_circle"); CallDeferred(nameof(ReleaseAction), "ps_circle"); }
+                if (since < (_menu ? menu : _dismiss + _walk) + _frames) return;
             }
             if (_stage == 1)
             {

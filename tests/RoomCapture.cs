@@ -14,8 +14,9 @@ namespace Wol.Games.Vagrant.Tests;
 /// <summary>
 /// Captures the shipping field in one room, so it can be compared with retail footage: the room, the place
 /// Ashley stands in, the way she faces and the frames that follow. <c>--room=zone,map</c>, <c>--at=x,z</c>
-/// (a tile), <c>--yaw=degrees</c>, <c>--frames=count</c> (how long to settle), <c>--capture=path</c> and
-/// <c>--install-root=path</c>.
+/// (a tile), <c>--yaw=degrees</c>, <c>--frames=count</c> (how long to settle), <c>--dismiss=count</c> (how long
+/// to press the button, which closes a room script's dialogue and hands the player back), <c>--capture=path</c>
+/// and <c>--install-root=path</c>.
 /// </summary>
 public partial class RoomCapture : Node
 {
@@ -26,8 +27,12 @@ public partial class RoomCapture : Node
     private int _atX = -1, _atZ = -1;
     private float _yaw = float.NaN;
     private int _frames = 30;
+    private int _dismiss;
+    private int _walk;
+    private bool _hud;
     private int _frame;
     private int _stage;
+    private int _stageFrame;
 
     public override void _Ready()
     {
@@ -41,6 +46,9 @@ public partial class RoomCapture : Node
                 (_atX, _atZ) = (int.Parse(x), int.Parse(zz));
             else if (arg.StartsWith("--yaw=", StringComparison.Ordinal)) _yaw = float.Parse(arg["--yaw=".Length..]);
             else if (arg.StartsWith("--frames=", StringComparison.Ordinal)) _frames = int.Parse(arg["--frames=".Length..]);
+            else if (arg.StartsWith("--dismiss=", StringComparison.Ordinal)) _dismiss = int.Parse(arg["--dismiss=".Length..]);
+            else if (arg.StartsWith("--walk=", StringComparison.Ordinal)) _walk = int.Parse(arg["--walk=".Length..]);
+            else if (arg.StartsWith("--hud=", StringComparison.Ordinal)) _hud = arg["--hud=".Length..] == "1";
         }
         string saves = Path.Combine(Path.GetTempPath(), "vagrant-room-capture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(saves);
@@ -73,7 +81,8 @@ public partial class RoomCapture : Node
                 }
                 if (field == null) throw new InvalidOperationException("the field went away");
                 if (field.Player is not { Visible: true }) return;
-                field.LoadRoom(_room.Zone, _room.Map, resume: true);
+                // A fresh room, as a new game loads it: resuming would restore the saved HUD flag with it.
+                field.LoadRoom(_room.Zone, _room.Map, resume: false);
                 if (_atX >= 0 && field.Player is { } player)
                 {
                     var at = new Vector3(_atX * 128 + 64, 0, _atZ * 128 + 64);
@@ -84,11 +93,25 @@ public partial class RoomCapture : Node
                 }
                 ((IFieldHost)field).EnterPlayerControl();
                 _stage = 1;
+                _stageFrame = _frame;
                 return;
             }
             if (field == null) return;
-            if (_stage == 1 && _frame >= _frames + 2)
+            if (_stage == 1)
             {
+                // A room script's dialogue waits for the player, and the field's own HUD is hidden while it is up.
+                int since = _frame - _stageFrame;
+                // A room script can hide the field's own HUD; the option keeps it up for the comparison.
+                if (_hud) ((IFieldEventHost)field).HudShown = true;
+                if (since <= _dismiss && since % 15 == 0) { Input.ActionPress("ps_circle"); CallDeferred(nameof(ReleaseAction), "ps_circle"); }
+                // Walking lets a room's script finish, which hands the field's own HUD back.
+                if (_walk > 0 && since == _dismiss + 1) Input.ActionPress("ps_up");
+                if (_walk > 0 && since == _dismiss + _walk) Input.ActionRelease("ps_up");
+                if (since < _dismiss + _walk + _frames) return;
+            }
+            if (_stage == 1)
+            {
+                GD.Print($"ROOM_CAPTURE_STATE: controlled={field.Controlled} hud={field.HudShown}");
                 if (_host.CaptureViewport() is { } image)
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(_capture))!);

@@ -25,7 +25,7 @@ Developer ID signed and notarized; ad-hoc development packages are not notarized
 Android: install the arm64 APK on an Android arm64 device.
 iOS: install the signed arm64 IPA or build the exported Xcode project for an iOS arm64 device.
 
-Project Vagrant source: https://github.com/RakuenSoftware/vagrant
+Project Vagrant source: https://github.com/project-geas/vagrant
 Project Vagrant's licence is included as LICENSE. Third-party notices are in licenses/.
 The binary download contains no wol-engine source. Managed binaries can be
 inspected or decompiled; this package does not claim to prevent reverse engineering.

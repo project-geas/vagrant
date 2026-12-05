@@ -65,6 +65,7 @@ internal static class ScreenContracts
         CheckMenuScroll();
         CheckCommandList();
         CheckGadgetBagCategories();
+        CheckGadgetBagFocus();
         Console.WriteLine("SCREEN_CONTRACTS_OK: HudLetteringLayout, the gadget bag's counts, SystemBoxState, ResultsRenderer, EndingSession, WeaponTrails, the menu list's scroll, the command list's dimmed rows, the gadget bag's category colours and 2D OverlayLayer presenters without Godot");
     }
 
@@ -150,7 +151,7 @@ internal static class ScreenContracts
         var lettering = new HudLetteringLayout(widths, columns, new int[26 * 26]);
         var layer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
         var bag = new GadgetBagPresenter();
-        bag.Configure(lettering, new GadgetBagWords("GADGET BAG", ["WEAPON", "BLADE", "GRIP", "SHIELD", "ARMOR", "GEM", "MISC"], "/", "GET", "ALL", "END"));
+        bag.Configure(lettering, new GadgetBagWords("GADGET BAG", ["WEAPON", "BLADE", "GRIP", "SHIELD", "ARMOR", "GEM", "MISC"], "/", "GET", "ALL", "END", ""));
         bag.Set([], -1, [0, 6, 0, 0, 0, 0, 0]);
         bag.Compose(layer, "labels", "cursor", "system");
         var blade = new List<float>();
@@ -349,7 +350,7 @@ internal static class ScreenContracts
         var categories = new[] { "WEAPON", "BLADE", "GRIP", "SHIELD", "ARMOR", "GEM", "MISC" };
         var bag = new GadgetBagPresenter();
         bag.Configure(new HudLetteringLayout(widths, columns, new int[26 * 26]),
-            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END"));
+            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END", ""));
         int[] carried = { 8, 16, 16, 8, 6, 48, 4 };
         bag.Set(Array.Empty<GadgetBagEntry>(), 0, carried);
         var layer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
@@ -387,7 +388,7 @@ internal static class ScreenContracts
         // the other six grey).
         var focusedBag = new GadgetBagPresenter();
         focusedBag.Configure(new HudLetteringLayout(widths, columns, new int[26 * 26]),
-            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END"));
+            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END", ""));
         focusedBag.Set([new GadgetBagEntry("Chamomile Sigil", 1, 6, -1, "")], 0, carried);
         var focusedLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
         focusedBag.Compose(focusedLayer, "labels", "cursor", "system");
@@ -401,16 +402,18 @@ internal static class ScreenContracts
                     throw new InvalidOperationException("The gadget bag does not grey the categories the chosen thing does not belong to.");
             }
 
-        // The gadget bag's names are the page's cool white and the row the cursor is on is its gold (m_047, m_014);
-        // the selected row's bar runs light to dark while every other row runs dark to light.
+        // The gadget bag's names are the page's cool white, a thing whose bag category is full is the retail's
+        // blue-violet (m_014's Seventh Heaven, whose WEAPON category is 8/8, and m_049's Pelta Shield) and a key
+        // item is its gold (m_047's Chamomile Sigil); the selected row's bar runs light to dark while every
+        // other row runs dark to light.
         var bagGlyphs = new JsonObject();
         for (int code = 32; code < 127; code++)
             bagGlyphs[code.ToString()] = new JsonObject { ["rect"] = new JsonArray { (code - 32) * 12, 0, 12, 12 }, ["advance"] = 6 };
         var bagFont = new DialogueConversion.FontSheet(new JsonObject { ["glyphs"] = bagGlyphs });
         var named = new GadgetBagPresenter();
         named.Configure(new HudLetteringLayout(widths, columns, new int[26 * 26]),
-            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END"));
-        named.Set([new GadgetBagEntry("Seventh Heaven", 0, 0, -1, ""), new GadgetBagEntry("Reinforced Glove", 0, 1, -1, "")], 0, carried);
+            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END", ""));
+        named.Set([new GadgetBagEntry("Seventh Heaven", 0, 0, -1, ""), new GadgetBagEntry("Reinforced Glove", 0, 4, -1, "")], 0, carried);
         var namedLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
         named.Compose(namedLayer, "labels", "cursor", "system", bagFont);
         var selected = new List<OverlaySpriteCommand>();
@@ -421,21 +424,58 @@ internal static class ScreenContracts
             if (command is OverlaySpriteCommand otherGlyph && otherGlyph.AtlasId == "system" && MathF.Abs(otherGlyph.DestY - 66f) < 0.01f) beside.Add(otherGlyph);
         }
         static int Letters(string text) { int n = 0; foreach (char c in text) if (c != ' ') n++; return n; }
-        if (selected.Count != Letters("Seventh Heaven") || TintColour(selected[0].Tint) != "233,272,91")
-            throw new InvalidOperationException("The gadget bag does not draw the selected name in the retail's gold.");
+        if (selected.Count != Letters("Seventh Heaven") || TintColour(selected[0].Tint) != "119,124,202")
+            throw new InvalidOperationException("The gadget bag does not grey a thing whose bag category is full.");
         if (beside.Count != Letters("Reinforced Glove") || TintColour(beside[0].Tint) != "256,273,280")
             throw new InvalidOperationException("The gadget bag does not draw the names beside the cursor in its cool white.");
         if (MathF.Abs(selected[0].DestX - 46f) > 0.01f || MathF.Abs(beside[0].DestX - 46f) > 0.01f)
             throw new InvalidOperationException("The gadget bag's equipment rows do not print their names at column 46.");
         var bars = new List<OverlayGradientCommand>();
+        var bands = new List<OverlayGradientCommand>();
         OverlaySpriteCommand? leaf = null;
         foreach (var command in namedLayer.Commands)
         {
-            if (command is OverlayGradientCommand gradient) bars.Add(gradient);
+            if (command is OverlayGradientCommand gradient)
+            {
+                if (gradient.X < 100f) bars.Add(gradient); else bands.Add(gradient);
+            }
             if (command is OverlaySpriteCommand sprite && sprite.AtlasId == "cursor") leaf = sprite;
         }
         if (bars.Count != 2)
             throw new InvalidOperationException("The gadget bag does not draw a bar under every row.");
+
+        // The retail's soft olive band sits on the rows the button words are on and fades out to the right: the
+        // GET row's band is rows 112 to 121 and runs to column 312, the END row's is rows 128 to 137 and runs to
+        // 247 (m_047).
+        if (bands.Count != 2)
+            throw new InvalidOperationException("The gadget bag does not draw a band behind each button row.");
+        if (MathF.Abs(bands[0].X - 175f) > 0.01f || MathF.Abs(bands[0].Y - 112f) > 0.01f
+            || MathF.Abs(bands[0].Width - 137f) > 0.01f || MathF.Abs(bands[0].Height - 10f) > 0.01f)
+            throw new InvalidOperationException("The gadget bag's GET row does not draw its band on rows 112 to 121.");
+        if (MathF.Abs(bands[1].X - 175f) > 0.01f || MathF.Abs(bands[1].Y - 128f) > 0.01f
+            || MathF.Abs(bands[1].Width - 72f) > 0.01f || MathF.Abs(bands[1].Height - 10f) > 0.01f)
+            throw new InvalidOperationException("The gadget bag's END row does not draw its band on rows 128 to 137.");
+        if (TintColour(bands[0].From) != "50,44,22" || bands[0].From.Alpha != 255 || bands[0].To.Alpha != 0)
+            throw new InvalidOperationException("The gadget bag's band does not fade out to the right.");
+
+        // The retail's buttons stand twenty columns after their icons: the GET word at 195, the ALL icon at 231
+        // and its word at 251, the END word at 195 (m_047, g_0193).
+        int atGet = 0, atAll = 0;
+        var icons = new List<OverlaySpriteCommand>();
+        foreach (var command in namedLayer.Commands)
+        {
+            if (command is not OverlaySpriteCommand sprite) continue;
+            if (sprite.AtlasId == "labels" && sprite.DestW == 16f) icons.Add(sprite);
+            else if (sprite.AtlasId == "labels" && sprite.DestW == 6f)
+            {
+                if (MathF.Abs(sprite.DestX - 195f) < 0.01f) atGet++;
+                if (MathF.Abs(sprite.DestX - 251f) < 0.01f) atAll++;
+            }
+        }
+        if (atGet != 2 || atAll != 1)
+            throw new InvalidOperationException("The gadget bag's button words do not stand twenty columns after their icons.");
+        if (icons.Count != 3 || MathF.Abs(icons[1].DestX - 231f) > 0.01f)
+            throw new InvalidOperationException("The gadget bag's ALL button does not stand at column 231.");
         if (TintColour(bars[0].From) != "8,52,92" || TintColour(bars[0].To) != "0,3,46")
             throw new InvalidOperationException("The gadget bag's selected row does not run light to dark.");
         if (TintColour(bars[1].From) != "0,2,46" || TintColour(bars[1].To) != "0,50,97")
@@ -448,15 +488,15 @@ internal static class ScreenContracts
         // An item row starts its bar at column 23, insets its name by six columns and prints its count at 163.
         var items = new GadgetBagPresenter();
         items.Configure(new HudLetteringLayout(widths, columns, new int[26 * 26]),
-            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END"));
-        items.Set([new GadgetBagEntry("Chamomile Sigil", 1, 6, -1, "")], 0, carried);
+            new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END", ""));
+        items.Set([new GadgetBagEntry("Chamomile Sigil", 1, 6, -1, "", Key: true)], 0, carried);
         var itemLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
         items.Compose(itemLayer, "labels", "cursor", "system", bagFont);
         OverlayGradientCommand? itemBar = null;
         OverlaySpriteCommand? itemName = null, itemCount = null;
         foreach (var command in itemLayer.Commands)
         {
-            if (command is OverlayGradientCommand gradient) itemBar = gradient;
+            if (command is OverlayGradientCommand gradient && gradient.X < 100f) itemBar = gradient;
             if (command is OverlaySpriteCommand nameGlyph && nameGlyph.AtlasId == "system" && MathF.Abs(nameGlyph.DestY - 50f) < 0.01f
                 && MathF.Abs(nameGlyph.DestX - 29f) < 0.01f) itemName = nameGlyph;
             if (command is OverlaySpriteCommand countGlyph && countGlyph.AtlasId == "system" && MathF.Abs(countGlyph.DestY - 50f) < 0.01f
@@ -465,9 +505,66 @@ internal static class ScreenContracts
         if (itemBar == null || MathF.Abs(itemBar.X - 23f) > 0.01f)
             throw new InvalidOperationException("The gadget bag's item rows do not start their bar at column 23.");
         if (itemName == null || TintColour(itemName.Tint) != "233,272,91")
-            throw new InvalidOperationException("The gadget bag's item row does not print its name in gold at column 29.");
+            throw new InvalidOperationException("The gadget bag's item row does not print a key item's name in gold at column 29.");
         if (itemCount == null)
             throw new InvalidOperationException("The gadget bag's item row does not right-align its count at column 163.");
+    }
+
+    /// <summary>
+    /// The gadget bag's list of things: while the retail asks whether to leave the chest the cursor is on its
+    /// prompt, so the list loses its leaf, its bright category and its bright commands (m_014, g_0194). A weapon
+    /// needs the weapon, the blade and the grip slots, so it brightens all three and their full counts turn
+    /// orange (the footage's Pink Squirrel, g2_0030).
+    /// </summary>
+    private static void CheckGadgetBagFocus()
+    {
+        var widths = new int[96];
+        var columns = new int[96];
+        for (int i = 0; i < 96; i++) { widths[i] = 6; columns[i] = i * 2; }
+        var categories = new[] { "WEAPON", "BLADE", "GRIP", "SHIELD", "ARMOR", "GEM", "MISC" };
+        var words = new GadgetBagWords("GADGET BAG", categories, "/", "GET", "ALL", "END", "Leave?");
+        int[] carried = { 8, 16, 16, 8, 6, 48, 4 };
+        int[] tops = { 24, 36, 48, 60, 72, 84, 96 };
+
+        // A weapon under the cursor brightens the weapon, the blade and the grip categories, and their full
+        // counts turn orange; the other categories are grey.
+        var weapon = new GadgetBagPresenter();
+        weapon.Configure(new HudLetteringLayout(widths, columns, new int[26 * 26]), words);
+        weapon.Set([new GadgetBagEntry("Pink Squirrel", 0, 0, -1, "")], 0, carried);
+        var weaponLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
+        weapon.Compose(weaponLayer, "labels", "cursor", "system");
+        foreach (var command in weaponLayer.Commands)
+        {
+            if (command is not OverlaySpriteCommand sprite || sprite.AtlasId != "labels") continue;
+            int row = Array.IndexOf(tops, (int)sprite.DestY);
+            if (row < 0) continue;
+            bool bright = row is 0 or 1 or 2;
+            if (sprite.DestX < 260f && TintColour(sprite.Tint) != (bright ? "255,255,255" : "122,122,122"))
+                throw new InvalidOperationException("The gadget bag does not brighten the categories a weapon needs.");
+            if (sprite.DestX >= 260f && sprite.DestX < 277f && bright && TintColour(sprite.Tint) != "279,142,75")
+                throw new InvalidOperationException("The gadget bag does not paint a full count the chosen thing needs orange.");
+        }
+
+        // While the retail asks whether to leave the chest the list loses its leaf and its bright commands.
+        var asking = new GadgetBagPresenter();
+        asking.Configure(new HudLetteringLayout(widths, columns, new int[26 * 26]), words);
+        asking.Set([new GadgetBagEntry("Pelta Shield", 0, 3, -1, "")], 0, carried, focused: false);
+        var askingLayer = new OverlayLayer { VirtualWidth = 320f, VirtualHeight = 224f };
+        asking.Compose(askingLayer, "labels", "cursor", "system");
+        foreach (var command in askingLayer.Commands)
+            if (command is OverlaySpriteCommand sprite && sprite.AtlasId == "cursor")
+                throw new InvalidOperationException("The gadget bag keeps its leaf while the retail asks whether to leave.");
+        foreach (var command in askingLayer.Commands)
+        {
+            if (command is not OverlaySpriteCommand sprite || sprite.AtlasId != "labels") continue;
+            int row = Array.IndexOf(tops, (int)sprite.DestY);
+            if (row >= 0 && sprite.DestX < 260f && TintColour(sprite.Tint) != "255,255,255")
+                throw new InvalidOperationException("The gadget bag greys a category while the retail asks whether to leave.");
+        }
+        foreach (var command in askingLayer.Commands)
+            if (command is OverlaySpriteCommand sprite && sprite.AtlasId == "labels" && sprite.DestY is 112f or 128f
+                && TintColour(sprite.Tint) != "122,122,122")
+                throw new InvalidOperationException("The gadget bag keeps its commands bright while the retail asks whether to leave.");
     }
 
     private static string TintColour(Vector4 tint) =>
@@ -490,7 +587,7 @@ internal static class ScreenContracts
         if (layer.Commands.Count < 6) throw new InvalidOperationException("SystemBoxState.Compose emitted too few commands.");
 
         var bag = new GadgetBagPresenter();
-        bag.Configure(lettering, new GadgetBagWords("GADGET BAG", ["WEAPON", "BLADE", "GRIP", "SHIELD", "ARMOR", "GEM", "MISC"], "/", "GET", "ALL", "END"));
+        bag.Configure(lettering, new GadgetBagWords("GADGET BAG", ["WEAPON", "BLADE", "GRIP", "SHIELD", "ARMOR", "GEM", "MISC"], "/", "GET", "ALL", "END", ""));
         bag.Set([new GadgetBagEntry("Fandango", 0, 0, 1, "Sword", 4)], 0, [1, 0, 0, 0, 0, 0, 0]);
         bag.Compose(layer, "labels", "cursor", "system");
         if (layer.Commands.Count < 10) throw new InvalidOperationException("GadgetBagPresenter.Compose emitted too few commands.");

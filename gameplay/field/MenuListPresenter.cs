@@ -91,8 +91,8 @@ public sealed class MenuListPresenter
                     layer.Gradient(at.Left, top, 320 - at.Left, 12, lit ? ChosenLight : BarDark, lit ? ChosenDark : BarLight);
                 DrawText(_entries[i], at.Left + 6, top + 13, White);
             }
-            if (_chosen >= 0 && _chosen < _entries.Count)
-                layer.Sprite(cursorAtlasId, 31, 44, 17, 20, at.Left - 14, at.Top + 16 * _chosen - 10, 17, 20);
+            // The retail's own prompt rows carry no pointer: the longplay's chest question (m_014) shows the
+            // YES and NO rows standing alone.
             return;
         }
 

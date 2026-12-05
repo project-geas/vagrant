@@ -569,6 +569,13 @@ public sealed class InventoryConversion
         };
     }
 
+    /// <summary>
+    /// The disc's key items: the keys and the sigils from 458 up. The consumables' action map (MAINMENU.PRG
+    /// at 0x80102214) covers the items 323 to 457, so the ids from 458 are the keys, which the retail draws
+    /// in the gadget bag window's gold (m_047's Chamomile Sigil, g2_0616's Lily Sigil).
+    /// </summary>
+    public const int KeyItemId = 458;
+
     public static JsonObject GadgetBag(byte[] menu)
     {
         string At(int offset)
@@ -578,7 +585,10 @@ public sealed class InventoryConversion
         }
         var categories = new JsonArray();
         foreach (int offset in new[] { 380, 372, 364, 356, 348, 344, 336 }) categories.Add(At(offset));
-        return new JsonObject { ["title"] = At(420), ["categories"] = categories, ["slash"] = At(432), ["get"] = At(436), ["all"] = At(440), ["end"] = At(444) };
+        // The window's own messages are in the game's text at the end of the file: the question the retail
+        // asks before it leaves a chest that still holds things (m_014) and the help it prints.
+        var (leave, _) = DialogueConversion.Decode(menu, 31505);
+        return new JsonObject { ["title"] = At(420), ["categories"] = categories, ["slash"] = At(432), ["get"] = At(436), ["all"] = At(440), ["end"] = At(444), ["leave"] = leave };
     }
 }
 

@@ -135,7 +135,7 @@ public sealed class FieldMenuController
     private int _equip, _slot, _statPage;
     private int _itemAction = -1;
     private string _note = "", _actionRefusal = "", _learned = "";
-    private bool _artsRefused, _shortcut, _loadingGame, _dataLoading, _bagDimmed, _hasChest;
+    private bool _artsRefused, _shortcut, _loadingGame, _dataLoading, _bagDimmed, _hasChest, _chestLeaving;
 
     private JsonObject? _blade, _grip, _combineResult;
     private CombinePart? _combining, _combineSecond;
@@ -226,9 +226,9 @@ public sealed class FieldMenuController
         else { _bagPresenter.Compose(_bagLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
     }
 
-    private void SetBag(IReadOnlyList<GadgetBagEntry> entries, int cursor, int[] carried)
+    private void SetBag(IReadOnlyList<GadgetBagEntry> entries, int cursor, int[] carried, bool focused)
     {
-        _bagPresenter.Set(entries, cursor, carried);
+        _bagPresenter.Set(entries, cursor, carried, focused);
         if (_bagVisible) { _bagPresenter.Compose(_bagLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
     }
 
@@ -314,6 +314,7 @@ public sealed class FieldMenuController
         _shortcut = false;
         _itemAction = -1;
         _actionRefusal = "";
+        _chestLeaving = false;
         _setup = -1;
         _setupTarget = null;
         _host.CoverHud(open);
@@ -343,6 +344,7 @@ public sealed class FieldMenuController
         foreach (string button in new[] { "ps_circle", "ps_cross", "ps_triangle", "ps_square" })
             if (_host.IsActionPressed(button)) _chestHeld.Add(button);
         _hasChest = true;
+        _chestLeaving = false;
         _cursor = 0;
         RefreshPage();
     }
@@ -1158,6 +1160,37 @@ public sealed class FieldMenuController
         else if (pressed("ps_triangle") || pressed("ps_cross")) { _page = -1; _host.MenuSound(MenuLeave); }
     }
 
+    /// <summary>
+    /// The retail's question when the player ends a chest that still holds things: YES leaves it, NO stays
+    /// (m_014, g_0194). The chest's list loses the cursor while the question stands.
+    /// </summary>
+    private bool StepChestPrompt(Func<string, bool> pressed, int step)
+    {
+        if (step != 0) { _cursor = (_cursor + step + 2) % 2; _host.MenuSound(MenuChange); }
+        if (pressed("ps_circle"))
+        {
+            if (_cursor == 0)
+            {
+                _chestLeaving = false;
+                _hasChest = false;
+                _host.SystemBoxText = "";
+                Show(false);
+                return false;
+            }
+            _chestLeaving = false;
+            _host.SystemBoxText = "";
+            _host.MenuSound(MenuLeave);
+        }
+        else if (pressed("ps_triangle") || pressed("ps_cross"))
+        {
+            _chestLeaving = false;
+            _host.SystemBoxText = "";
+            _host.MenuSound(MenuLeave);
+        }
+        RefreshPage();
+        return true;
+    }
+
     private string Use(int id)
     {
         if (_host.Ashley is not { } ashley) return "";
@@ -1412,6 +1445,7 @@ public sealed class FieldMenuController
         {
             if (_page == Chest && _hasChest)
             {
+                if (_chestLeaving) return StepChestPrompt(pressed, step);
                 int count = _host.ChestCount();
                 if (count > 1 && step != 0) { _cursor = (_cursor + step + count) % count; _host.MenuSound(MenuChange); }
                 if (pressed("ps_circle") && count > 0)
@@ -1422,7 +1456,15 @@ public sealed class FieldMenuController
                     for (int i = 0; i < _host.ChestCount();) if (!_host.TakeFromChest(i)) i++;
                     _host.MenuSound(_host.ChestCount() < before ? 13 : MenuInvalid);
                 }
-                else if (pressed("ps_triangle") || pressed("ps_cross")) { _host.MenuSound(MenuLeave); _hasChest = false; Show(false); return false; }
+                else if (pressed("ps_triangle") || pressed("ps_cross"))
+                {
+                    // The retail asks before it leaves a chest that still holds things (m_014).
+                    _chestLeaving = true;
+                    _cursor = 0;
+                    _host.MenuSound(MenuLeave);
+                    RefreshPage();
+                    return true;
+                }
                 count = _host.ChestCount();
                 if (count == 0) { _hasChest = false; Show(false); return false; }
                 _cursor = Math.Min(_cursor, count - 1);
@@ -1539,7 +1581,14 @@ public sealed class FieldMenuController
         bool bagVisible = _visible && _page == Chest && _hasChest;
         SetBagVisible(bagVisible);
         if (!_visible) return;
-        if (bagVisible) SetBag(_host.ChestEntries(), _cursor, Inv.BagCounts());
+        if (bagVisible) SetBag(_host.ChestEntries(), _cursor, Inv.BagCounts(), !_chestLeaving);
+        if (_chestLeaving)
+        {
+            SetListVisible(true);
+            SetListPrompt(new[] { CheckString(1), CheckString(2) }, _cursor, (194, 148));
+            _host.OpenSystemBox(4, 1, centred: false);
+            _host.SystemBoxText = Str(Content.Data("gadget_bag"), "leave");
+        }
 
         bool abilityList = _page == Abilities;
         bool panel = _renaming == null && _page >= 0 && !statusPage && !(_page == Map && Content.Data("map_menu") != null) && _page != Chest && _page != Container && _page != Data && _page != Reclaim && !artsList && _page != Items && !abilityList;

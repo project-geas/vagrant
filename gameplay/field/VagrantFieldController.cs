@@ -432,10 +432,13 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             _minimap.Step30Hz();
             _minimap.Set(Controlled && HudShown && !_menu.Open && !_session.ShortcutOpen && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround, Gameplay.Yaw, Battle?.Drawn == true);
             // Retail shows the field's HP, MP and RISK block while the party walks, and hides it while an
-            // event runs; the battle HUD draws the same block while an enemy is drawn.
+            // event runs; the battle HUD draws the same block while an enemy is drawn. A menu that stands over
+            // the field leaves the block up: the command list (f_057, s_0248), the magic page (s_0461) and the
+            // chest's window (g_0193, m_014) all show it, and the pages that fill the screen cover it with
+            // their own black.
             var ashley = Battle?.Ashley;
             _fieldHud.Set(
-                Controlled && HudShown && _balloons.Count == 0 && !_menu.Open && !_session.ShortcutOpen
+                Controlled && HudShown && _balloons.Count == 0 && !_session.ShortcutOpen
                     && Battle?.Drawn != true && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround,
                 ashley?.Hp ?? 0, ashley?.MaxHp ?? 0, ashley?.Mp ?? 0, ashley?.MaxMp ?? 0, ashley?.Risk ?? 0,
                 ashley?.Limbs);

@@ -1,38 +1,81 @@
 SPDX-License-Identifier: AGPL-3.0-only
 
-Preview of Project Vagrant, an independent, unofficial Vagrant Story runtime.
-The launch splash and window/application icons use the shared WoL engine artwork.
-Not affiliated with or endorsed by Square Enix. Original game content and
-branding belong to their respective rights holders.
+Project Vagrant 1.0 — an independent, unofficial Vagrant Story runtime.
 
-Downloads: Linux x86_64, Windows x86_64, universal macOS (Intel/Apple Silicon),
-an Android arm64 package and an iOS arm64 archive.
-Each ZIP includes the compiled game, vendored engine, self-contained Godot/.NET
-runtime and third-party notices. Extract the whole ZIP and keep its files together.
-The adjacent .zip.sha256 files provide download checksums.
+This is the first release of the runtime. It plays Vagrant Story from the title
+through to the ending credits on Linux, Windows, macOS, Android and iOS, from
+your own verified disc.
+
+The launch splash and window/application icons use the shared WoL engine
+artwork. Not affiliated with or endorsed by Square Enix. Original game content
+and branding belong to their respective rights holders.
+
+WHAT YOU NEED
+
+Your own US copy of Vagrant Story (SLUS-01040), as a BIN or CUE disc image.
+On first run the game asks for it, checks every file against the retail US
+disc, and copies the files and the ending's unlisted XA sectors byte for byte.
+Modified, patched and other-region discs are rejected. Without a verified disc
+the game does not start. No disc image is needed once the game is installed.
+
+No retail game assets, disc images, BIOS, original-game fonts, music, movies,
+dialogue, manual or installed-disc cache are included in these packages.
+
+DOWNLOADS
+
+Linux x86-64, Windows x86-64, universal macOS (Intel/Apple Silicon), an
+Android arm64 package and an iOS arm64 archive.
+
+Each ZIP includes the compiled game, the vendored engine, a self-contained
+Godot/.NET runtime and the third-party notices. Extract the whole ZIP and keep
+its files together. The adjacent .zip.sha256 files provide download checksums.
 
 The iOS archive carries the Xcode project that builds the application; with an
 Apple team and a signing identity the build signs the application package
-instead. An Android package signed with the build's own throwaway key is a build
-check rather than the distributable package: the owner's keystore signs the
-release build. A phone has no gamepad of its own, so the package draws the
+instead. An Android package signed with the build's own throwaway key is a
+build check rather than the distributable package: the owner's keystore signs
+the release build. A phone has no gamepad of its own, so the package draws the
 console's buttons on the screen and gives way to a Bluetooth or USB controller
 when one is used.
 
-You must supply your own US Vagrant Story disc (SLUS-01040) as BIN/CUE. Installation
-verifies its files locally. No retail game assets, disc images, BIOS, original-game fonts, music, movies,
-dialogue, manual or installed-disc cache are supplied in these packages.
+macOS packages are ad-hoc signed and are not notarized.
 
-The opening movie and the ending music play natively from the installed disc files; FFmpeg is no longer bundled.
-This preview vendors the audited Linux, Windows, macOS, Android and iOS engine SDKs from the
-public wol-engine-release repository, including arbitrary monitor refresh-rate support.
-Loose engine shader implementation files and owned debug symbols are excluded.
-The opening fixes cover attached sword poses, guard death completion, Ashley's
+THE OPENING MOVIE AND THE ENDING MUSIC
+
+Both play natively from the installed disc files. No media tools are bundled
+and none are needed.
+
+THE ENGINE
+
+This release vendors the audited Linux, Windows, macOS, Android and iOS engine
+SDKs from the public wol-engine-release repository, built from the engine
+commit 97864a266c0857cccdbc4296ea3bdb240682887e. Loose engine shader
+implementation files and owned debug symbols are excluded.
+
+The opening fixes cover attached sword poses, guard death completion, Ashley’s
 walk-to-door animation, door overlap and enhanced dragon-head shading. The
-audio-stall, shared hit-resource and STR/XA installation repairs are retained.
-macOS previews are ad-hoc signed and are not notarized. This is preview software;
-visual fidelity and retail parity remain subject to the limitations in the README.
+audio-stall, shared hit-resource and STR/XA installation repairs are retained,
+and the engine supports the display’s arbitrary refresh rate.
+The game's own rules live in a plain .NET library with no engine types in it.
+The interface a different host engine would implement is written down in the
+project's documentation, so that the game can be moved to another renderer
+without rewriting it.
 
-Project Vagrant code remains AGPL-3.0-only. Third-party software retains its own licences.
-That licence does not grant rights to the original game's content. Requiring an
-owned disc is not a legal clearance or a guarantee against third-party complaints.
+KNOWN LIMITS
+
+Visual fidelity and retail parity remain subject to the limitations recorded
+in the project's documentation, which lists what has been verified and what has
+not. Some of the disc's rarer visual details are not reproduced yet.
+
+LICENCE
+
+Project Vagrant code remains AGPL-3.0-only. Third-party software retains its
+own licences. That licence does not grant rights to the original game's
+content. Requiring an owned disc is not a legal clearance or a guarantee
+against third-party complaints.
+
+AGPL-3.0 requires that the corresponding source be offered to everyone who
+receives the binary. The game's source is published under that licence in the
+project's repository; the release is made from that source at the tag this
+release names, and anyone who receives the binary may obtain the corresponding
+source from the project.

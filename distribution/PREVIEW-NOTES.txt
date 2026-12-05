@@ -1,0 +1,39 @@
+SPDX-License-Identifier: AGPL-3.0-only
+
+Preview of Project Vagrant, an independent, unofficial Vagrant Story runtime.
+
+This is an automatic preview built from a merge to main. It is not a released
+version: a version is published from a tag and carries its own notes.
+
+The launch splash and window/application icons use the shared WoL engine
+artwork. Not affiliated with or endorsed by Square Enix. Original game content
+and branding belong to their respective rights holders.
+
+Downloads: Linux x86_64, Windows x86_64, universal macOS (Intel/Apple Silicon),
+an Android arm64 package and an iOS arm64 archive.
+Each ZIP includes the compiled game, vendored engine, self-contained Godot/.NET
+runtime and third-party notices. Extract the whole ZIP and keep its files together.
+The adjacent .zip.sha256 files provide download checksums.
+
+The iOS archive carries the Xcode project that builds the application; with an
+Apple team and a signing identity the build signs the application package
+instead. An Android package signed with the build's own throwaway key is a
+build check rather than the distributable package: the owner's keystore signs the
+release build. A phone has no gamepad of its own, so the package draws the
+console's buttons on the screen and gives way to a Bluetooth or USB controller
+when one is used.
+
+You must supply your own US Vagrant Story disc (SLUS-01040) as BIN/CUE. Installation
+verifies its files locally. No retail game assets, disc images, BIOS, original-game fonts, music, movies,
+dialogue, manual or installed-disc cache are supplied in these packages.
+
+The opening movie and the ending music play natively from the installed disc files; FFmpeg is no longer bundled.
+This preview vendors the audited Linux, Windows, macOS, Android and iOS engine SDKs from the
+public wol-engine-release repository. Loose engine shader implementation files and owned debug symbols are
+excluded. macOS previews are ad-hoc signed and are not notarized. This is preview software;
+visual fidelity and retail parity remain subject to the limitations recorded in the project's
+documentation.
+
+Project Vagrant code remains AGPL-3.0-only. Third-party software retains its own licences.
+That licence does not grant rights to the original game's content. Requiring an
+owned disc is not a legal clearance or a guarantee against third-party complaints.

@@ -24,8 +24,8 @@ verifies its files locally. No retail game assets, disc images, BIOS, original-g
 dialogue, manual or installed-disc cache are supplied in these packages.
 
 The opening movie and the ending music play natively from the installed disc files; FFmpeg is no longer bundled.
-This preview vendors the audited Linux, Windows and macOS engine SDKs from the
-public wol-engine-release repository, including the dialogue sizing repair.
+This preview vendors the audited Linux, Windows, macOS, Android and iOS engine SDKs from the
+public wol-engine-release repository, including arbitrary monitor refresh-rate support.
 Loose engine shader implementation files and owned debug symbols are excluded.
 The opening fixes cover attached sword poses, guard death completion, Ashley's
 walk-to-door animation, door overlap and enhanced dragon-head shading. The

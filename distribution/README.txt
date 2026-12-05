@@ -1,6 +1,6 @@
 SPDX-License-Identifier: AGPL-3.0-only
 
-Project Vagrant — compiled desktop release
+Project Vagrant — compiled release
 
 An independent, unofficial project, not affiliated with or endorsed by Square Enix.
 Vagrant Story and its original content and branding belong to their respective
@@ -16,12 +16,14 @@ The first launch verifies and installs your disc locally.
 
 The disc's movie and music play straight from your installed disc files; no
 media tools are needed or included.
-Keep the complete extracted folder together; do not move only the executable.
+Keep the complete extracted desktop folder together; do not move only the executable.
 
 Linux: run ProjectVagrant.x86_64 (chmod +x ProjectVagrant.x86_64 if needed).
 Windows: run ProjectVagrant.exe.
 macOS: unzip the application and run “Project Vagrant.app”. Public downloads should be
 Developer ID signed and notarized; ad-hoc development packages are not notarized.
+Android: install the arm64 APK on an Android arm64 device.
+iOS: install the signed arm64 IPA or build the exported Xcode project for an iOS arm64 device.
 
 Project Vagrant source: https://github.com/RakuenSoftware/vagrant
 Project Vagrant's licence is included as LICENSE. Third-party notices are in licenses/.

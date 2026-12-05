@@ -253,8 +253,10 @@ public sealed class ItemMenuPresenter
         DialogueConversion.FontSheet? systemFont = null)
     {
         layer.Clear();
+        // The console's screen is 320 by 224 lines (the frame's lines 224 to 239 are never shown), and every other
+        // panel of the field is laid out on it, so the item menu is too: one screen, one grid.
         layer.VirtualWidth = 320f;
-        layer.VirtualHeight = 240f;
+        layer.VirtualHeight = 224f;
 
         // Full-viewport black background.
         layer.Pin(OverlayPin.Stretch);
@@ -267,10 +269,8 @@ public sealed class ItemMenuPresenter
         if (stageShown) layer.Sprite("stage", 0, 0, 640, 576, 0, -16, 320, 256);
 
         int menuSlide = Math.Min(12, _frames * 2);
-        layer.Pin(OverlayPin.Right);
-        if (MenuWordShown) layer.Sprite("menu_page", 64, 64, 36, 10, 276, menuSlide - 6, 36, 10);
+        if (MenuWordShown) layer.Sprite("menu_page", 64, 64, 36, 10, 275, menuSlide - 4, 36, 10);
 
-        layer.Pin(OverlayPin.Left);
         if (_mode == Mode.List)
         {
             layer.Sprite("chosen_icons", 120 + 16 * _category, 128, 16, 16, 0, 14, 16, 16);
@@ -306,8 +306,8 @@ public sealed class ItemMenuPresenter
             }
         }
 
-        static void Bar(OverlayLayer l, float x, float y, float width, Rgba32 from, Rgba32 to) =>
-            l.Gradient(x, y, width, 12, from, to);
+        static void Bar(OverlayLayer l, float x, float y, float width, Rgba32 from, Rgba32 to, float height = 12f) =>
+            l.Gradient(x, y, width, height, from, to);
 
         void Text(OverlayLayer l, string text, float x, float y, Rgba32? colour = null)
         {
@@ -335,14 +335,25 @@ public sealed class ItemMenuPresenter
 
         float slide = Ease[Math.Max(0, 10 - Math.Min(10, _frames))];
 
-        void Header(string text, float y, string count = "")
+        // The page's own title, on the console's top line of the panel: a bar from column 180 to the screen's edge,
+        // twelve lines high, with the page's word six columns in.
+        void Header(string text, float y)
         {
             Bar(layer, 180 + slide, y, 140, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark);
-            Text(layer, text, 186 + slide, y);
-            if (count.Length > 0) Count(count, 316 + slide, y);
+            Text(layer, text, 185 + slide, y);
         }
 
-        void Row(ItemMenuRow row, float x, float y, float width, bool chosen, bool held = false)
+        // The category's bar: the console's is a dim gradient from column 180 to the screen's edge, twelve lines
+        // high, with the category's name five columns in and its counts ending at column 306.
+        void Category(string text, float y, string count)
+        {
+            Bar(layer, 180 + slide, y, 140, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark);
+            Text(layer, text, 185 + slide, y);
+            // The category's count ends with its ink at column 307 (the longplay's s_0600: the ink on columns 292 to 306).
+            if (count.Length > 0) Count(count, 314 + slide, y);
+        }
+
+        void Row(ItemMenuRow row, float x, float y, float width, bool chosen, bool held = false, float nameX = -1f)
         {
             Bar(layer, x, y, width,
                 chosen ? MenuListPresenter.ChosenLight : MenuListPresenter.BarDark,
@@ -356,19 +367,28 @@ public sealed class ItemMenuPresenter
             }
             if (row.Badge == 1) layer.Sprite("chosen_icons", 80, 129, 16, 13, x - 21, y - 4, 16, 13);
             else if (row.Badge == 2) layer.Sprite("chosen_icons", 96, 128, 16, 16, x - 21, y - 5, 16, 16);
-            Text(layer, row.Name, x + (row.Icon >= 0 ? 22 : 6), y, held ? ChosenName : row.Greyed ? MenuListPresenter.Greyed : null);
-            if (row.Count >= 0 && hasDigits)
+            Text(layer, row.Name, nameX >= 0 ? nameX : x + (row.Icon >= 0 ? 22 : 6), y, held ? ChosenName : row.Greyed ? MenuListPresenter.Greyed : null);
+            // The count is the disc's system font at eight twelfths: four columns wide and six lines high, its
+            // digits five columns apart with the last one's cell at column 304, so the ink ends at column 308
+            // (the longplay's item page). The HUD's own big digits are not what the console prints here.
+            if (row.Count >= 0 && systemFont != null)
             {
                 string digits = row.Count.ToString();
                 for (int k = 0; k < digits.Length; k++)
-                    layer.Sprite("digits", (digits[k] - '0') * 6, 0, 6, 10, 309 - 5 * (digits.Length - k), y + 1, 6, 10);
+                    systemFont.Draw(layer, "system_font", digits[k].ToString(), 304 - 5 * (digits.Length - 1 - k), y + 3,
+                        new Vector4(1f, 1f, 1f, 1f), scale: 8f / 12f);
             }
         }
 
         void Pointer(float x, float y) =>
             layer.Sprite("cursor", 31, 44, 17, 20, x, y, 17, 20);
 
-        layer.Pin(OverlayPin.Right);
+        // The list of things has its own pointer: the cursor page's bright yellow triangle (the longplay's
+        // item page, s_0600: a yellow right triangle at column 155, seven above its row), where the command
+        // list's amber leaf (31, 44) stands for the list of commands (the longplay's s_1107).
+        void ThingPointer(float x, float y) =>
+            layer.Sprite("cursor", 16, 49, 15, 13, x, y, 15, 13);
+
         if (_mode == Mode.Slots)
         {
             Header(_header, 18);
@@ -383,16 +403,14 @@ public sealed class ItemMenuPresenter
         }
         else if (_mode == Mode.List)
         {
-            layer.Pin(OverlayPin.Left);
             Bar(layer, 16, 18, 164, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark);
             Text(layer, _header, 20, 18);
-            layer.Pin(OverlayPin.Right);
             if (_rows.Count > 0) Row(_rows[0], 155, 18, 165, _chosen == 0);
             for (int i = Math.Max(1, _first); i < _rows.Count && i < _first + 7; i++)
                 Row(_rows[i], 169, 34 + 16 * (i - Math.Max(1, _first)), 151, i == _chosen);
             if (_chosen == 0) Pointer(141, 8);
             else if (_chosen >= Math.Max(1, _first) && _chosen < _rows.Count) Pointer(155, 34 + 16 * (_chosen - Math.Max(1, _first)) - 10);
-            if (_stats is { } stats) { layer.Pin(OverlayPin.Left); ComposeStats(layer, stats, lettering, hasDigits, measureSystemText, systemFont); }
+            if (_stats is { } stats) { ComposeStats(layer, stats, lettering, hasDigits, measureSystemText, systemFont); }
         }
         else if (_mode == Mode.Header)
         {
@@ -405,10 +423,9 @@ public sealed class ItemMenuPresenter
             if (_chosen >= 0 && _chosen < _rows.Count) Pointer(180, 148 + 16 * _chosen - 10);
             if (_headerCaution.Length > 0)
             {
-                layer.Pin(OverlayPin.Left);
-                layer.Sprite("labels", 64, 145, 33, 7, 8, 181, 33, 7);
+                layer.Sprite("labels", 64, 145, 33, 7, 9, 181, 33, 7);
                 var lines = _headerCaution.Split('\n');
-                for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 16, 192 + 13 * i);
+                for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 15, 190 + 13 * i);
             }
             return;
         }
@@ -448,8 +465,7 @@ public sealed class ItemMenuPresenter
         }
         else if (_mode == Mode.Setup)
         {
-            if (_stats is { } stats) { layer.Pin(OverlayPin.Left); ComposeStats(layer, stats, lettering, hasDigits, measureSystemText, systemFont); }
-            layer.Pin(OverlayPin.Right);
+            if (_stats is { } stats) { ComposeStats(layer, stats, lettering, hasDigits, measureSystemText, systemFont); }
             for (int h = 0; h < _headers.Count; h++)
             {
                 Bar(layer, (_assembly ? 155 : 180) + slide, 18 + 16 * h, _assembly ? 165 : 140, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark);
@@ -491,17 +507,16 @@ public sealed class ItemMenuPresenter
         else if (_mode == Mode.ContainerList && _container is { } list)
         {
             Header(_header, 18);
-            Header(_title, 34, _count);
+            Category(_title, 34, _count);
             for (int i = _first; i < _rows.Count && i < _first + 8; i++)
-                Row(_rows[i], 169 + slide, 50 + 16 * (i - _first), 151, i == _chosen && list.Confirm == null && _actions == null, i == _chosen && _actions != null);
+                Row(_rows[i], 168 + slide, 50 + 16 * (i - _first), 151, i == _chosen && list.Confirm == null && _actions == null, i == _chosen && _actions != null);
             if (list.Confirm == null && _actions == null && _chosen >= _first && _chosen < _rows.Count)
-                Pointer(155, 50 + 16 * (_chosen - _first) - 10);
-            layer.Pin(OverlayPin.Left);
+                ThingPointer(155, 50 + 16 * (_chosen - _first) - 7);
             if (list.Confirm == null && _actions == null) ComposeCounts(layer, list, lettering, both: false);
             if (_actions is { } boxActions && list.Confirm == null)
             {
                 for (int k = 0; k < boxActions.Count; k++)
-                    Row(boxActions[k], 0, 162 - 16 * (boxActions.Count - 1 - k), 125, k == _action);
+                    Row(boxActions[k], 0, 162 - 16 * (boxActions.Count - 1 - k), 125, k == _action, nameX: 21);
                 Pointer(-2, 162 - 16 * (boxActions.Count - 1 - _action) - 10);
             }
             if (list.Confirm is { } ask)
@@ -509,46 +524,45 @@ public sealed class ItemMenuPresenter
                 Row(new ItemMenuRow(ask.Yes, -1, -1, ""), 0, 146, 125, ask.Chosen == 0);
                 Row(new ItemMenuRow(ask.No, -1, -1, ""), 0, 162, 125, ask.Chosen == 1);
                 Pointer(-2, 146 + 16 * ask.Chosen - 10);
-                layer.Sprite("labels", 64, 145, 33, 7, 8, 181, 33, 7);
+                layer.Sprite("labels", 64, 145, 33, 7, 9, 181, 33, 7);
                 var lines = ask.Question.Split('\n');
-                for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 16, 192 + 13 * i);
+                for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 15, 190 + 13 * i);
                 return;
             }
             if (_rows.Count == 0 && list.Empty.Length > 0)
             {
-                layer.Sprite("labels", 93, 151, 52, 7, 8, 181, 52, 7);
+                layer.Sprite("labels", 96, 153, 50, 7, 9, 181, 50, 7);
                 var lines = list.Empty.Split('\n');
-                for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 16, 192 + 13 * i);
+                for (int i = 0; i < lines.Length && i < 3; i++) Text(layer, lines[i], 15, 190 + 13 * i);
                 return;
             }
         }
         else
         {
             Header(_header, 18);
-            Header(_title, 34, _count);
+            Category(_title, 34, _count);
             bool options = _category == Options;
-            float rowX = options ? 194 : 169, rowWidth = options ? 126 : 151;
+            float rowX = options ? 194 : 168, rowWidth = options ? 126 : 151;
             for (int i = _first; i < _rows.Count && i < _first + 8; i++)
                 Row(_rows[i], rowX + slide, 50 + 16 * (i - _first), rowWidth, i == _chosen && _actions == null, i == _chosen && _actions != null);
             if (_actions == null && _chosen >= _first && _chosen < _rows.Count)
-                Pointer(options ? 180 : 155, 50 + 16 * (_chosen - _first) - 10);
+                if (options) Pointer(180, 50 + 16 * (_chosen - _first) - 10);
+                else ThingPointer(155, 50 + 16 * (_chosen - _first) - 7);
             if (_actions is { } actions)
             {
-                layer.Pin(OverlayPin.Left);
                 for (int k = 0; k < actions.Count; k++)
-                    Row(actions[k], 0, 162 - 16 * (actions.Count - 1 - k), 125, k == _action);
+                    Row(actions[k], 0, 162 - 16 * (actions.Count - 1 - k), 125, k == _action, nameX: 21);
                 Pointer(-2, 162 - 16 * (actions.Count - 1 - _action) - 10);
             }
         }
 
-        layer.Pin(OverlayPin.Left);
         var (help, caution) = Help;
         if (help.Length > 0)
         {
-            if (caution) layer.Sprite("labels", 64, 145, 33, 7, 8, 181, 33, 7);
-            else layer.Sprite("labels", 93, 151, 52, 7, 8, 181, 52, 7);
+            if (caution) layer.Sprite("labels", 64, 145, 33, 7, 9, 181, 33, 7);
+            else layer.Sprite("labels", 96, 153, 50, 7, 9, 181, 50, 7);
             var lines = help.Split('\n');
-            for (int i = 0; i < lines.Length && i < 4; i++) Text(layer, lines[i], 16, 192 + 13 * i);
+            for (int i = 0; i < lines.Length && i < 4; i++) Text(layer, lines[i], 15, 190 + 13 * i);
         }
     }
 
@@ -622,7 +636,6 @@ public sealed class ItemMenuPresenter
     private static void ComposeOrgEqp(OverlayLayer layer, string word, (string Label, int Org, int Eqp, int Now)[] rows, bool ranged, HudLetteringLayout? lettering, bool known = true)
     {
         if (lettering == null) return;
-        layer.Pin(OverlayPin.Right);
         float top = ranged ? 126 : 146;
         lettering.DrawTo(layer, "labels", word, 252, top);
         for (int i = 0; i < rows.Length; i++)
@@ -641,10 +654,9 @@ public sealed class ItemMenuPresenter
     private static void ComposeStatus(OverlayLayer layer, ItemMenuStatus status, HudLetteringLayout? lettering, bool hasDigits, Func<string, float> measureSystemText, Func<int, Vector2?> projectBone, DialogueConversion.FontSheet? systemFont)
     {
         if (lettering == null || !hasDigits) return;
-        layer.Pin(OverlayPin.Left);
-        BattleHudPresenter.ComposeBlock(layer, 2, status.Risk, 100, status.Known);
-        BattleHudPresenter.ComposeBlock(layer, 1, status.Mp, status.MaxMp, status.Known);
-        BattleHudPresenter.ComposeBlock(layer, 0, status.Hp, status.MaxHp, status.Known);
+        BattleHudPresenter.ComposeBlock(layer, lettering, 1, status.Mp, status.MaxMp, status.Known);
+        BattleHudPresenter.ComposeBlock(layer, lettering, 0, status.Hp, status.MaxHp, status.Known);
+        BattleHudPresenter.ComposeRisk(layer, lettering, status.Risk);
 
         for (int n = 0; n < status.Icons.Count; n++)
         {
@@ -670,7 +682,6 @@ public sealed class ItemMenuPresenter
 
         if (status.Name.Length > 0)
         {
-            layer.Pin(OverlayPin.Right);
             layer.Gradient(180, 18, 140, 12, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark);
             if (systemFont != null) systemFont.Draw(layer, "system_font", status.Name, 186, 18);
             else layer.Text("system", status.Name, 186, 30, 12, White);
@@ -762,7 +773,7 @@ public sealed class ItemMenuPresenter
 public sealed class ItemMenuController
 {
     private readonly ItemMenuPresenter _presenter = new();
-    private readonly OverlayLayer _layer = new() { Order = 0, VirtualWidth = 320f, VirtualHeight = 224f, PixelAspect = 14f / 15f };
+    private readonly OverlayLayer _layer;
     private readonly IScreenOverlay _overlay;
     private readonly IModelPreviewStage _stage;
     private readonly HudLetteringLayout? _lettering;
@@ -777,8 +788,10 @@ public sealed class ItemMenuController
         HudLetteringLayout? lettering,
         bool hasDigits,
         Func<string, float> measureSystemText,
-        DialogueConversion.FontSheet? systemFont = null)
+        DialogueConversion.FontSheet? systemFont,
+        float pixelAspect)
     {
+        _layer = new OverlayLayer { Order = 0, VirtualWidth = 320f, VirtualHeight = 224f, PixelAspect = pixelAspect };
         _overlay = overlay;
         _stage = stage;
         _lettering = lettering;

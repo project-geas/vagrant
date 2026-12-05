@@ -125,6 +125,16 @@ public sealed class MapCanvasPresenter
     private static readonly (int X, int Y, int W, int H)[] Icons = { (104, 144, 18, 8), (144, 216, 44, 7), (128, 56, 22, 8), (218, 144, 36, 8) };
     private static readonly int[] Pulse = { 0x40, 0x50, 0x60, 0x70, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x70, 0x60, 0x50, 0x40 };
     private static readonly Rgba32 Black = new(0, 0, 0, 255), White = new(255, 255, 255, 255);
+    // Retail's map bands (footage): a green ramp from (21,122,104) at column 179 to (0,32,30) at the screen's edge.
+    private static readonly Rgba32 BandLight = new(0x15, 0x7A, 0x68, 255), BandDark = new(0x00, 0x20, 0x1E, 255);
+    private static readonly Rgba32 BandYellow = new(0xF6, 0xFE, 0x54, 255), BandWhite = new(0xF8, 0xFC, 0xFE, 255);
+
+    private static Rgba32 Lerp(Rgba32 a, Rgba32 b, float t) => new(
+        (byte)Math.Clamp(MathF.Round(a.Red + (b.Red - a.Red) * t), 0, 255),
+        (byte)Math.Clamp(MathF.Round(a.Green + (b.Green - a.Green) * t), 0, 255),
+        (byte)Math.Clamp(MathF.Round(a.Blue + (b.Blue - a.Blue) * t), 0, 255),
+        255);
+
     private static readonly Rgba32 OliveMid = new(0x28, 0x24, 0x14, 255);
     private static readonly Vector4 DimTint = new(0.25f, 0.25f, 0.25f, 1f);
 
@@ -352,6 +362,9 @@ public sealed class MapCanvasPresenter
     {
         if (state.Hidden) return;
         layer.Pin(OverlayPin.Center);
+        // Retail's map screen names itself at the top right, in the HUD's outlined capitals (footage: the word
+        // "MENU" at columns 276 to 308, its ink starting at row 9).
+        if (lettering != null) lettering.DrawTo(layer, "labels", "MENU", 275, 7);
         float x = state.UiSlide;
         var oliveCols = new[] { OliveMid, OliveMid };
         foreach (var (top, width) in new[] { (18f, 114), (36f, 96), (54f, 78), (72f, 60) })
@@ -394,7 +407,6 @@ public sealed class MapCanvasPresenter
 
     private static void ComposeAreas(OverlayLayer layer, MapScreenState state, IReadOnlyList<int> areasVisited, IReadOnlyList<string> areaNames, DialogueConversion.FontSheet? systemFont)
     {
-        layer.Pin(OverlayPin.Right);
         string Name(int scene) => scene >= 0 && scene < areaNames.Count ? areaNames[scene] : "";
         void Row(float x, float y, float width, Rgba32 from, Rgba32 to, string text)
         {
@@ -402,7 +414,30 @@ public sealed class MapCanvasPresenter
             if (systemFont != null) systemFont.Draw(layer, "system_font", text, x + 6, y + 1);
             else layer.Text("system", text, x + 6, y + 13, 12, White);
         }
-        if (state.Scene > 0) Row(180, 34, 140, MenuListPresenter.HeaderLight, MenuListPresenter.HeaderDark, Name(state.Scene));
+        // Retail's map screen (footage: the Abandoned Mines B2 area) carries two green bands that fade to
+        // the right, from column 179 to the screen's edge: the upper one holds the white "MAP" banner and the lower
+        // one the area's name in yellow. Both bands are twelve rows tall and both texts stand at column 185.
+        if (state.Scene > 0)
+        {
+            void Band(float y)
+            {
+                for (int i = 0; i < 141; i++)
+                {
+                    float t = i / 140f;
+                    layer.Rect(179 + i, y, 1, 12, Lerp(BandLight, BandDark, t));
+                }
+            }
+            void Text(string text, float x, float y, Rgba32 colour)
+            {
+                var tint = new Vector4(colour.Red / 255f, colour.Green / 255f, colour.Blue / 255f, 1f);
+                if (systemFont != null) systemFont.Draw(layer, "system_font", text, x, y, tint);
+                else layer.Text("system", text, x, y + 12f, 12, colour);
+            }
+            Band(18);
+            Text("MAP", 185, 19, BandWhite);
+            Band(34);
+            Text(Name(state.Scene), 185, 35, BandYellow);
+        }
         if (!state.Picking) return;
         for (int i = 0; i < areasVisited.Count; i++)
         {

@@ -128,13 +128,15 @@ public sealed class FieldSession
             ? RetailText.Fill(messages[index] as System.Text.Json.Nodes.JsonObject, strings)
             : "";
 
-    public static (string Text, int Header, int Frames)? Announcement(Runtime.FieldContent content, int kind, string name)
+    public static (string Text, int Header, int Frames, bool Centred)? Announcement(Runtime.FieldContent content, int kind, string name)
     {
         if (content.Data("battle_text")?["announcements"] is not System.Text.Json.Nodes.JsonArray lines) return null;
         int index = kind - 23;
         if (index < 0 || index >= lines.Count) return null;
-        string text = RetailText.Fill(lines[index] as System.Text.Json.Nodes.JsonObject, new[] { name });
-        return kind == 30 ? (text, 3, 120) : (text, 0, 87);
+        var entry = lines[index] as System.Text.Json.Nodes.JsonObject;
+        string text = RetailText.Fill(entry, new[] { name });
+        bool centred = RetailText.IsCentred(entry);
+        return kind == 30 ? (text, 3, 120, centred) : (text, 0, 87, centred);
     }
 
     public const float ShortcutDim = 0.5f;

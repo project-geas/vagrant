@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using Wol.Games.Vagrant.Battle;
+using Wol.Games.Vagrant.Installation;
 
 namespace Wol.Games.Vagrant.Field;
 
@@ -599,7 +600,7 @@ public sealed class FieldInventory
         if (kind == "item")
         {
             int id = Int(entry, "id");
-            return new GadgetBagEntry(itemName(id), Int(entry, "count"), 6, -1, Help(id - 140));
+            return new GadgetBagEntry(itemName(id), Int(entry, "count"), 6, -1, Help(id - 140), Key: id >= InventoryConversion.KeyItemId);
         }
         var record = Obj(entry, "record");
         var bladeObj = record["blade"] as JsonObject;

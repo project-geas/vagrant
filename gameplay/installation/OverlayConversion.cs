@@ -14,6 +14,23 @@ namespace Wol.Games.Vagrant.Installation;
 /// (page column + 2) &lt;&lt; 8 | strip row &lt;&lt; 2 | quarter. Layer type 0 is 4-bit with its own 16 colours;
 /// types 1 and 2 are 8-bit through the first or second 256-colour palette.
 /// </summary>
+/// <remarks>
+/// The overlay ids the field engine's file table (BATTLE.PRG 0x82E08) gives name the game's pictures: 16 is
+/// 1142.GIM, the story card that reads "11:42 A.M.", 17 is N_LEA.GIM, the "Lea Monde" card, and 33 is
+/// MAIN03.GIM, the title's logo. The rest are the staff credits, the publisher logos, the other story cards and
+/// the ending pictures.
+/// <para>
+/// The story's text is pictures as well, so none of it has to be typeset: the narration pages are whole screens
+/// (overlay 22 VKP_2, 23 VKP_1 and 24 VKP_0, one page each, though an overlay may carry more than one), and the
+/// location cards are 320x45 strips - overlay 13 ENKEI, 26 HEADQUAT, 27 DEMOENK, 30 ENKEI2 and 34 EPI_INF.
+/// </para>
+/// <para>
+/// A layer as tall as the screen is drawn at the top of it and a shorter one at the bottom, so the location cards'
+/// strips land at (0, 224 - 45). The room scripts ask for them: opcode 16 loads an overlay by id, and the story's
+/// rooms are MAP172 (the "11:42 A.M." card and a narration page), MAP211 (the "Lea Monde" card and a narration
+/// page) and MAP213 (a location card).
+/// </para>
+/// </remarks>
 public sealed class OverlayConversion
 {
     public const int TileWidth = 64, TileHeight = 15;

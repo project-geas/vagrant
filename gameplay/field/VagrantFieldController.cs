@@ -26,7 +26,22 @@ namespace Wol.Games.Vagrant.Field;
 public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IFieldMenuHost, IFieldBattleHost<FieldActor>, IRoomConditionContext, IFlowPresentation<EventCommand>, IDisposable
 {
     public const float VisibleLines = 224f;
-    public const float PixelAspect = 2.3125f * 3f / 4f / 1.99f;
+    /// <summary>
+    /// How wide a cell of the console's screen is shown for its height. The screen is 320 columns by 224 lines
+    /// (BATTLE.PRG 0x800761A8 shows lines 0 to 223, with the projection's centre 112 lines down at 0x8007A60C),
+    /// and it fills a television's 4:3 face, so a cell is 14/15 as wide as it is high. Retail's own footage agrees
+    /// once its uploader's 16:9 stretch is undone: a cell shows 2.0 video pixels wide to 2.143 high. The HUD, the
+    /// menus, the mini-map and the battle HUD stand on this grid; the dialogue and the system box do not (see
+    /// <see cref="DialoguePixelAspect"/>).
+    /// </summary>
+    public const float PixelAspect = 14f / 15f;
+    /// <summary>
+    /// How wide a cell of the game's own 2D work is shown for its height. The console draws that work narrower
+    /// than its screen: the speech balloon's paper tile repeats every 64 screen columns at 0.8715 of the screen's
+    /// own column pitch (the footage's autocorrelation of the tile texture), and the dialogue, the system box and
+    /// the balloon stand on it.
+    /// </summary>
+    public const float DialoguePixelAspect = 2.3125f * 3f / 4f / 1.99f;
     public const int AnnounceFrames = 120;
     public const uint EffectLayer = 1u << 19;
     private static readonly string[] BattleButtons =
@@ -56,7 +71,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     }
 
     private readonly Dictionary<int, ActiveBalloon> _balloons = new();
-    private readonly OverlayLayer _balloonLayer = new() { Order = 0, VirtualWidth = 320f, VirtualHeight = VisibleLines, PixelAspect = PixelAspect };
+    private readonly OverlayLayer _balloonLayer = new() { Order = 0, VirtualWidth = 320f, VirtualHeight = VisibleLines, PixelAspect = DialoguePixelAspect };
     private readonly OverlayLayer _dimLayer = new() { Order = -1, VirtualWidth = 320f, VirtualHeight = VisibleLines, PixelAspect = 1f };
     private JsonObject? _scriptBalloons;
     private string? _litCrate;
@@ -91,8 +106,10 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     private readonly MemoryCardController<JsonObject> _menuCards;
     private readonly SystemBoxPresenter _systemBox;
     private readonly MinimapPresenter _minimap;
+    private readonly FieldHudPresenter _fieldHud;
     private readonly HudLetteringLayout? _lettering;
     private readonly DialogueConversion.FontSheet? _dialogueFont;
+    private readonly RasterImage? _paper;
     private readonly VagrantSoundDriver _driver;
     private readonly VibrationDriver _vibration;
 
@@ -151,7 +168,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     private readonly Dictionary<FieldActor, (int Frames, Vector3 Light)> _fading = new();
     private readonly Dictionary<FieldActor, (int Mode, int Frames, bool Tinted, Vector3 Light)> _materialising = new();
     private readonly Dictionary<string, int> _roomActorIndex = new(StringComparer.Ordinal);
-    private (int Lid, Action Then)? _afterLid;
+    private (int Lid, int Other, Action Then)? _afterLid;
     private readonly List<TextureFrameAnim> _textureFrames = new();
     private sealed class TextureFrameAnim
     {
@@ -206,10 +223,13 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         }
         catch (Exception error) when (error is IOException or InvalidDataException) { }
         _lettering = _content.Data("hud")?["font"] is JsonObject lbl
-            ? new HudLetteringLayout(ReadIntArray(lbl["widths"] as JsonArray), ReadIntArray(lbl["columns"] as JsonArray), ReadIntArray(lbl["kerning"] as JsonArray))
+            ? new HudLetteringLayout(ReadIntArray(lbl["widths"] as JsonArray), ReadIntArray(lbl["columns"] as JsonArray), ReadIntArray(lbl["kerning"] as JsonArray), PixelAspect)
             : null;
 
-        _stage = _host.CreateStageMount("Field", inSubViewport: false);
+        // The room is drawn into the host's picture target (the console's screen shape, four times its
+        // grid) and the host stretches that target over the 4:3 frame, so the room keeps all 320 columns
+        // and the screen's own layers land on the picture's console lines, as they do on the console.
+        _stage = _host.CreateStageMount("Field", inSubViewport: true);
         _field = _stage.Field;
         _hudOverlay = _host.CreateScreenOverlay("FieldHud", 5);
         _battleHudOverlay = _host.CreateScreenOverlay("BattleHud", 6);
@@ -223,19 +243,26 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _cardBannerOverlay = _host.CreateScreenOverlay("MemoryCardBanner", 12);
         _previewStage = _host.CreateModelPreviewStage("PreviewStage", 10, 640, 576, 2f * MathF.Atan(128f / 512f) * (180f / MathF.PI), 0.05f, 4096f / MapConversion.UnitsPerMetre, _itemOverlay, "stage");
 
+        BindOverlayAtlas(_hudOverlay, "labels", "hud_labels");
+        BindOverlayAtlas(_hudOverlay, "digits", "hud_digits");
         BindOverlayAtlas(_systemOverlay, "labels", "hud_labels");
+        // The screen's own font stands on the screen's grid, so a glyph is a cell's shape shorter in rows than it
+        // is wide; the balloon's font stands on the dialogue's narrower pitch and keeps its own shape.
         var systemFont = _content.Data("system_font") is JsonObject sf && BindOverlayAtlas(_systemOverlay, "system_font", "system_font_image")
-            ? new DialogueConversion.FontSheet(sf)
+            ? new DialogueConversion.FontSheet(sf, PixelAspect)
             : null;
-        _systemBox = new SystemBoxPresenter(_systemOverlay, 240f, PixelAspect, fontSheet: systemFont);
+        _systemBox = new SystemBoxPresenter(_systemOverlay, VisibleLines, PixelAspect, fontSheet: systemFont);
         _dialogueFont = _content.Data("dialogue_font") is JsonObject df && BindOverlayAtlas(_dialogueOverlay, "dialogue_font", "dialogue_font_image")
             ? new DialogueConversion.FontSheet(df)
             : null;
+        _paper = _content.Image("dialogue_paper");
+        BindOverlayAtlas(_dialogueOverlay, "dialogue_paper", "dialogue_paper");
 
         BindOverlayAtlas(_minimapOverlay, "cursor", "hud_cursor");
 
         BindOverlayAtlas(_menuOverlay, "labels", "hud_labels");
         BindOverlayAtlas(_menuOverlay, "cursor", "hud_cursor");
+        BindOverlayAtlas(_menuOverlay, "digits", "hud_digits");
         if (systemFont != null) BindOverlayAtlas(_menuOverlay, "system_font", "system_font_image");
 
         BindOverlayAtlas(_itemOverlay, "backdrop", "item_menu_backdrop");
@@ -251,7 +278,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         bool hasItemDigits = BindOverlayAtlas(_itemOverlay, "digits", "hud_digits");
         BindOverlayAtlas(_itemOverlay, "cursor", "hud_cursor");
         if (systemFont != null) BindOverlayAtlas(_itemOverlay, "system_font", "system_font_image");
-        _menuItems = new ItemMenuController(_itemOverlay, _previewStage, _lettering, hasItemDigits, text => systemFont != null ? systemFont.Measure(text) : text.Length * 6f, systemFont);
+        _menuItems = new ItemMenuController(_itemOverlay, _previewStage, _lettering, hasItemDigits, text => systemFont != null ? systemFont.Measure(text) : text.Length * 6f, systemFont, PixelAspect);
 
         bool hasMapBg = _content.Data("map_menu") != null && BindOverlayAtlas(_mapOverlay, "backdrop", "map_backdrop");
         BindOverlayAtlas(_mapOverlay, "buttons", "hud_page_944");
@@ -303,9 +330,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         _menuCards.Sound = MenuSound;
 
         _minimap = new MinimapPresenter(_minimapOverlay, _minimapOverlay, VisibleLines, PixelAspect);
+        _fieldHud = new FieldHudPresenter(_hudOverlay, VisibleLines, PixelAspect);
+        _fieldHud.Configure(_lettering);
         _menu = new FieldMenuController(this, _menuOverlay, map, _lettering, VisibleLines, PixelAspect, systemFont);
 
-        _host.SetStageLayout(showVideo: false, show2DScreen: false, showNotice: false, showFrame: false, showField: true, showScenePicture: false);
+        _host.SetStageLayout(showVideo: false, show2DScreen: false, showNotice: false, showFrame: true, showField: true, showScenePicture: true);
         _stage.SetVisible(true);
 
         if (pendingSave != null) Resume(pendingSave);
@@ -402,6 +431,17 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             StepBalloons();
             _minimap.Step30Hz();
             _minimap.Set(Controlled && HudShown && !_menu.Open && !_session.ShortcutOpen && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround, Gameplay.Yaw, Battle?.Drawn == true);
+            // Retail shows the field's HP, MP and RISK block while the party walks, and hides it while an
+            // event runs; the battle HUD draws the same block while an enemy is drawn. A menu that stands over
+            // the field leaves the block up: the command list (f_057, s_0248), the magic page (s_0461) and the
+            // chest's window (g_0193, m_014) all show it, and the pages that fill the screen cover it with
+            // their own black.
+            var ashley = Battle?.Ashley;
+            _fieldHud.Set(
+                Controlled && HudShown && _balloons.Count == 0 && !_session.ShortcutOpen
+                    && Battle?.Drawn != true && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround,
+                ashley?.Hp ?? 0, ashley?.MaxHp ?? 0, ashley?.Mp ?? 0, ashley?.MaxMp ?? 0, ashley?.Risk ?? 0,
+                ashley?.Limbs);
         }
         _field.AdvancePresentation();
         ApplyCamera();
@@ -530,7 +570,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         {
             var prevStage = _stage;
             var prevField = _field;
-            _stage = _host.CreateStageMount("VagrantField", inSubViewport: false);
+            _stage = _host.CreateStageMount("VagrantField", inSubViewport: true);
             _field = _stage.Field;
             _field.SetScreenPicturesOverMask(EffectLayer);
             if (!resume) _field.CarryScreenPicturesFrom(prevField);
@@ -631,7 +671,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             Gameplay.Place(ashley.MapPosition);
             _field.CameraEye = Vector3.Transform(Gameplay.Eye, FieldActor.RetailSpaceMatrix);
             _field.CameraTarget = Vector3.Transform(Gameplay.LookAt, FieldActor.RetailSpaceMatrix);
-            _field.SetCameraPerspective(MathF.Atan(VisibleLines / 2f / 512f) * 360f / MathF.PI, 0.05f, 100f);
+            _field.SetCameraPerspective(2f * MathF.Atan(VisibleLines / 2f / 512f) * 360f / MathF.PI, 0.05f, 100f);
         }
         SpawnRoomActors();
         string entryEvent = $"event_z{zone:d3}_m{map:d2}";
@@ -660,7 +700,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         bool cue = hudData.ContainsKey("chain_cue") && BindOverlayAtlas(_battleHudOverlay, "cue", "hud_chain_cue");
         bool statusPage = BindOverlayAtlas(_battleHudOverlay, "statuses", "hud_cursor");
         bool noticePage = BindOverlayAtlas(_battleHudOverlay, "notices", "hud_page_848");
-        return new BattleHudController(_battleHudOverlay, () => _host.ViewportSize, _lettering, banner, emotes, pointer, cue, statusPage, noticePage);
+        return new BattleHudController(_battleHudOverlay, () => _host.ViewportSize, _lettering, PixelAspect, banner, emotes, pointer, cue, statusPage, noticePage);
     }
 
     private (PortableFieldDocument Doc, Dictionary<string, RasterImage> Textures, List<(string ActorId, int[][] Faces)> Faces) BuildPortableField(JsonObject doc)
@@ -1167,7 +1207,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     void IFieldHost.StepAfterLid()
     {
         if (_afterLid is not { } pending) return;
-        if (_mechanics.IsAnimationRunning(pending.Lid)) return;
+        if (_mechanics.IsAnimationRunning(pending.Lid, pending.Other)) return;
         _afterLid = null;
         pending.Then();
     }
@@ -1189,7 +1229,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 ? row[rank]?.GetValue<int>() ?? int.MaxValue : int.MaxValue);
         var reqs = ReadIntArray(_content.Data("battle_abilities")?["requirements"] as JsonArray);
         bool ability = reqs.Length > 0 && Record.AbilityDue(reqs);
-        if (art >= 0 || ability) _menu.OpenReclaim(art, ability);
+        if (art >= 0 || ability)
+        {
+            if (Player is { } ashley) SpawnEffect(20, ashley, ashley);
+            _menu.OpenReclaim(art, ability);
+        }
     }
     bool IFieldHost.StepShortcuts() =>
         _session.StepShortcuts(
@@ -1235,6 +1279,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             {
                 if (node is not JsonObject record || record["tile"] is not JsonArray tile || tile.Count < 2) continue;
                 int tx = tile[0]?.GetValue<int>() ?? -1, tz = tile[1]?.GetValue<int>() ?? -1, span = record["kind"]?.GetValue<int>() ?? 0;
+                int link = record["linked"]?.GetValue<int>() ?? -1;
                 var second = FieldSession.LockSecondTile(tx, tz, span);
                 if (((tx, tz) != (x, z) && second != (x, z)) || (record["opened"]?.GetValue<bool>() ?? false)) continue;
                 if (!FieldSession.TryUnlock(record["lock"]?.GetValue<int>() ?? 0, record["key"]?.GetValue<int>() ?? 0, true, Inventory,
@@ -1249,15 +1294,39 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 }
                 if (msg.Length > 0) { _systemBox.Open(4, 0, true); _systemBox.Text = msg; _messageFrames = 90; }
                 record["lock"] = 0;
-                record["opened"] = true;
-                if (record["animation"]?.GetValue<int>() is int doorAnim && doorAnim >= 0)
-                    _mechanics.TriggerAnimation(doorAnim, true);
-                for (int part = 0; part < (span is >= 4 and <= 7 ? 2 : 1); part++)
+                ((IFieldEventHost)this).PlaySound("effect_29_p128", 127, 0);
+                ((IFieldEventHost)this).PlaySound("effect_30_p128", 127, 0);
+                // Lock 0 means unlocked, not physically open (0x80073b9c). Byte 9 names the room animation that
+                // opens the door, not a geometry group (0x8008bf98); the collision changes once that animation
+                // ends (0x8008c200). A linked leaf stands open with it.
+                var paired = link >= 0 && link < locks.Count && locks[link] is JsonObject linked && (linked["enabled"]?.GetValue<bool>() ?? false)
+                    ? linked : null;
+                int doorAnim = record["object"]?.GetValue<int>() ?? -1;
+                int pairedAnim = paired?["object"]?.GetValue<int>() ?? -1;
+                if (doorAnim >= 0) _mechanics.OpenLid(doorAnim, false);
+                if (pairedAnim >= 0) _mechanics.OpenLid(pairedAnim, false);
+                void OpenDoorCollision()
                 {
-                    int dx = part == 0 ? 0 : span == 5 ? 1 : span == 7 ? -1 : 0;
-                    int dz = part == 0 ? 0 : span == 4 ? -1 : span == 6 ? 1 : 0;
-                    _collision.ToggleTileBlock(tx + dx, tz + dz);
+                    foreach (var opened in paired == null ? new[] { record } : new[] { record, paired })
+                    {
+                        opened["opened"] = true;
+                        if (opened["tile"] is not JsonArray at || at.Count < 2) continue;
+                        int kind = opened["kind"]?.GetValue<int>() ?? 0;
+                        int ox = at[0]?.GetValue<int>() ?? 0, oz = at[1]?.GetValue<int>() ?? 0;
+                        for (int part = 0; part < (kind is >= 4 and <= 7 ? 2 : 1); part++)
+                        {
+                            int dx = part == 0 ? 0 : kind == 5 ? 1 : kind == 7 ? -1 : 0;
+                            int dz = part == 0 ? 0 : kind == 4 ? -1 : kind == 6 ? 1 : 0;
+                            _collision.ToggleTileBlock(ox + dx, oz + dz);
+                        }
+                    }
                 }
+                if (doorAnim >= 0)
+                {
+                    _control?.Halt();
+                    _afterLid = (doorAnim, pairedAnim, OpenDoorCollision);
+                }
+                else OpenDoorCollision();
                 return;
             }
         }
@@ -1273,10 +1342,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if (index >= 0x40)
                 {
                     ContainerLocation = index;
-                    if (chest["lid"]?.GetValue<int>() is int boxLid && boxLid >= 0)
+                    if (chest["object"]?.GetValue<int>() is int boxLid && boxLid >= 0)
                     {
+                        _control?.Halt();
                         _mechanics.OpenLid(boxLid, false);
-                        _afterLid = (boxLid, () => _menu.OpenContainer());
+                        _afterLid = (boxLid, -1, () => _menu.OpenContainer());
                     }
                     else _menu.OpenContainer();
                     return;
@@ -1294,7 +1364,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if (FieldInventory.ChestContents(chest).Count == 0)
                 {
                     _events.Flags[0x3C0 + index] = 1;
-                    if (chest["lid"]?.GetValue<int>() is int emptyLid && emptyLid >= 0) _mechanics.OpenLid(emptyLid, false);
+                    if (chest["object"]?.GetValue<int>() is int emptyLid && emptyLid >= 0) _mechanics.OpenLid(emptyLid, false);
                     return;
                 }
                 void OpenChestBag()
@@ -1303,10 +1373,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                     foreach (var id in Actors.Keys) _field.SetActorAnimationSpeed(id, 0f);
                     _menu.OpenChest();
                 }
-                if (chest["lid"]?.GetValue<int>() is int chestLid && chestLid >= 0)
+                if (chest["object"]?.GetValue<int>() is int chestLid && chestLid >= 0)
                 {
+                    _control?.Halt();
                     _mechanics.OpenLid(chestLid, false);
-                    _afterLid = (chestLid, OpenChestBag);
+                    _afterLid = (chestLid, -1, OpenChestBag);
                 }
                 else OpenChestBag();
                 return;
@@ -1772,7 +1843,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if ((geom.Flags & 15) == 4)
                 {
                     _messageFrames = 0;
-                    _systemBox.Open(Math.Max(1, (geom.Height - 4) / DialogueConversion.LineHeight), (geom.Flags >> 8) & 15);
+                    _systemBox.Open(Math.Max(1, (geom.Height - 4) / DialogueConversion.LineHeight), (geom.Flags >> 8) & 15, show.Centered);
                     _systemBox.Text = show.Text.Text;
                 }
                 else if ((geom.Flags & 15) is 1 or 5 or 7 && BuildBalloonMesh(geom) is { } mesh)
@@ -1850,7 +1921,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
             if (z < 0.05f) z = 0.05f;
             float tanHalf = MathF.Tan(cam.FovDegrees * MathF.PI / 360f);
             float ndcY = Vector3.Dot(d, cam.Up) / (z * tanHalf);
-            float ndcX = Vector3.Dot(d, cam.Right) / (z * tanHalf * (320f * PixelAspect / VisibleLines));
+            float ndcX = Vector3.Dot(d, cam.Right) / (z * tanHalf * (320f * DialoguePixelAspect / VisibleLines));
             return new Vector2((ndcX + 1f) * 160f, (1f - ndcY) * VisibleLines * 0.5f);
         }
         int width = geometry.Width, height = geometry.Height;
@@ -1926,9 +1997,7 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 pts[i] = origin + centre + (b.Mesh.Points[i] - centre) * t;
                 shadowPts[i] = pts[i] + new Vector2(2f, 2f);
             }
-            var shadowCol = new Rgba32(28, 28, 32, 180);
-            byte fillR = (byte)(206 * b.Shade), fillG = (byte)(206 * b.Shade), fillB = (byte)(208 * b.Shade);
-            var fillCol = new Rgba32(fillR, fillG, fillB, 255);
+            var shadowCol = new Rgba32(0, 0, 0, 255);
             var edgeCol = new Rgba32((byte)(32 * b.Shade), (byte)(32 * b.Shade), (byte)(36 * b.Shade), 255);
             foreach (var face in b.Mesh.Faces)
             {
@@ -1937,17 +2006,35 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 if (face.Length >= 4 && ValidTri(shadowPts[face[1]], shadowPts[face[3]], shadowPts[face[2]]))
                     _balloonLayer.Polygon(new[] { shadowPts[face[1]], shadowPts[face[3]], shadowPts[face[2]] }, shadowCol);
             }
+            // The console filled the shape with the disc's paper tile, repeated every 64 screen pixels, so each face
+            // is cut from the paper and the mottling shows through it.
+            var paperTint = new Vector4(b.Shade, b.Shade, b.Shade, 1f);
             foreach (var face in b.Mesh.Faces)
             {
                 if (face.Length >= 3 && ValidTri(pts[face[0]], pts[face[1]], pts[face[2]]))
-                    _balloonLayer.Polygon(new[] { pts[face[0]], pts[face[1]], pts[face[2]] }, fillCol);
+                    Paper(pts[face[0]], pts[face[1]], pts[face[2]]);
                 if (face.Length >= 4 && ValidTri(pts[face[1]], pts[face[3]], pts[face[2]]))
-                    _balloonLayer.Polygon(new[] { pts[face[1]], pts[face[3]], pts[face[2]] }, fillCol);
+                    Paper(pts[face[1]], pts[face[3]], pts[face[2]]);
             }
             var edgeCols = new[] { edgeCol, edgeCol };
             foreach (var (from, to) in b.Mesh.Edges)
                 if (from < pts.Length && to < pts.Length)
                     _balloonLayer.Polyline(new[] { pts[from], pts[to] }, edgeCols, 1f);
+
+            void Paper(Vector2 a, Vector2 c, Vector2 d)
+            {
+                if (_paper == null)
+                {
+                    _balloonLayer.Polygon(new[] { a, c, d }, new Rgba32((byte)(206 * b.Shade), (byte)(206 * b.Shade), (byte)(208 * b.Shade), 255));
+                    return;
+                }
+                // The overlay draws a quad from its first, second, fourth and third points, so the triangle's last
+                // point is repeated and the paper's uvs follow the screen.
+                _balloonLayer.Quad("dialogue_paper", new[] { a, c, d, d },
+                    new[] { Uv(a), Uv(c), Uv(d), Uv(d) },
+                    new[] { paperTint, paperTint, paperTint, paperTint });
+            }
+            Vector2 Uv(Vector2 point) => new(point.X / _paper!.Width, point.Y / _paper!.Height);
 
             if (t >= 0.85f && b.Text.Length > 0)
             {
@@ -2013,7 +2100,8 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         Controlled = false;
         _field.SetScreenFade(ScreenFadeMode.Subtract, 0f, 8f / 255f / 2f);
     }
-    bool IFieldHost.HasFloorSupportUnderPlayer() => Player != null && FloorAt(Player.MapPosition) != null;
+    bool IFieldHost.HasFloorSupportUnderPlayer() =>
+        Player != null && (_mechanics.PlatformTop(Player.MapPosition) != null || _crates.CrateTop(Player.MapPosition) != null);
     void IFieldHost.FallInPit()
     {
         if (Battle?.Ashley is not { } ashley || Player is not { } p) return;
@@ -2081,7 +2169,16 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     string IFieldMenuHost.SystemBoxText { get => _systemBox.Text; set => _systemBox.Text = value; }
     void IFieldMenuHost.OpenSystemBox(int lines, int header, bool centred) => _systemBox.Open(lines, header, centred);
     void IFieldMenuHost.Message(string text, int header, int lines, int frames, bool centred) { _systemBox.Open(lines, header, centred); _systemBox.Text = text; _messageFrames = frames; }
-    void IFieldMenuHost.Announce(int index, string arg) { _systemBox.Open(3, 3, true); _systemBox.Text = arg; _messageFrames = AnnounceFrames; }
+    void IFieldMenuHost.Announce(int index, string arg)
+    {
+        if (FieldSession.Announcement(_content, index, arg) is { } a)
+        {
+            _systemBox.Open(3, a.Header, a.Centred);
+            _systemBox.Text = a.Text;
+            _messageFrames = a.Frames;
+        }
+        else { _systemBox.Open(3, 3, false); _systemBox.Text = arg; _messageFrames = AnnounceFrames; }
+    }
     string IFieldMenuHost.ItemName(int id) => FieldInventory.ItemName(_content, id);
     private bool HasAsset(string name) =>
         name.StartsWith("character_", StringComparison.Ordinal) || name.StartsWith("weapon_", StringComparison.Ordinal)
@@ -2373,11 +2470,11 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
     {
         if (FieldSession.Announcement(_content, kind, name) is { } a)
         {
-            _systemBox.Open(3, a.Header, true);
+            _systemBox.Open(3, a.Header, a.Centred);
             _systemBox.Text = a.Text;
             _messageFrames = a.Frames;
         }
-        else { _systemBox.Open(3, 3, true); _systemBox.Text = name; _messageFrames = AnnounceFrames; }
+        else { _systemBox.Open(3, 3, false); _systemBox.Text = name; _messageFrames = AnnounceFrames; }
     }
     string IFieldBattleHost<FieldActor>.RetailMessage(int index) => FieldSession.RetailMessage(_content, index);
     void IFieldBattleHost<FieldActor>.PlayActorSound(FieldActor actor, string sound) => PlayActorSound(actor, sound);

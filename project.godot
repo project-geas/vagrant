@@ -150,6 +150,11 @@ common/max_physics_steps_per_frame=8
 [rendering]
 
 renderer/rendering_method="forward_plus"
+; The console blends in its own display space (a 15-bit frame buffer), not in linear light.
+; The engine's display-space mode ends the 3D picture in display values and keeps the 2D canvas an
+; 8-bit display-value one, so every blend - a bar's ramp, a menu's blue, a particle's added spark -
+; adds the values the console added.
+wol/display_space_blending=true
 textures/vram_compression/import_etc2_astc=true
 textures/canvas_textures/default_texture_filter=0
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)

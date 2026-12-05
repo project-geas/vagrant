@@ -48,6 +48,13 @@ public sealed class VagrantApp : IGameApp
         return formats;
     }
 
+    /// <summary>
+    /// The host's picture target. The console's screen is 320 columns by 224 lines (BATTLE.PRG 0x800761A8
+    /// shows lines 0 to 223, with the projection's centre 112 lines down at 0x8007A60C), and the host renders the
+    /// field into a target of this shape and stretches it over the 4:3 frame: the room then keeps all 320 columns and
+    /// the screen's own layers (the HUD, the menus, the mini-map, the battle HUD) land on the picture's console lines.
+    /// The target is four times the console's grid, so the picture keeps its detail; its shape is the console's (10:7).
+    /// </summary>
     public static readonly GameAppDescriptor AppDescriptor = new(
         Title: "Project Vagrant — unofficial Vagrant Story runtime",
         LegacyAppDataName: "Vagrant",
@@ -58,12 +65,12 @@ public sealed class VagrantApp : IGameApp
         FileFilter: "*.cue, *.bin ; Disc image",
         FileDialogTitle: "Choose your Vagrant Story disc",
         SettingsOriginalFrameRate: 60,
-        SettingsFooterNote: "Fullscreen uses the display's native resolution. The fields widen to fill the window; movies and pictures keep their 4:3.",
+        SettingsFooterNote: "Fullscreen uses the display's native resolution. The game keeps the console's 4:3 screen; a wider window leaves black sides.",
         ControlActions: new[] { "ps_up", "ps_down", "ps_left", "ps_right", "ps_circle", "ps_cross", "ps_triangle", "ps_square", "ps_l1", "ps_r1", "ps_l2", "ps_r2", "ps_start", "ps_select" },
         ControlLabels: new[] { "Up", "Down", "Left", "Right", "○ Circle", "× Cross", "△ Triangle", "□ Square", "L1", "R1", "L2", "R2", "Start", "Select" },
         RequiredNativeClass: "NativePs1AudioSandbox",
-        VirtualWidth: 320,
-        VirtualHeight: 240,
+        VirtualWidth: 1280,
+        VirtualHeight: 896,
         ExtraNativeClasses: new[] { "VideoStreamSTR", "AudioStreamXA" },
         DisallowedExtensions: BuildRetailExtensions(),
         DisallowedDigests: new HashSet<string>(RetailDisc.Catalog.FileDigests.Values, StringComparer.OrdinalIgnoreCase));

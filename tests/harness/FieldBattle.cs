@@ -50,6 +50,7 @@ public sealed class FieldBattle : FieldBattleController<EventActor>
                         return new System.Numerics.Vector2(s.X, s.Y);
                     },
                     view.Content.HudLettering,
+                    FieldView.GridPixelAspect,
                     banner != null, emotes != null, pointer != null, cue != null, statusPage != null, noticePage != null);
             }
             catch (System.IO.IOException) { overlay?.QueueFree(); overlay = null; controller = null; }

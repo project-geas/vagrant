@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Nodes;
 
 namespace Wol.Games.Vagrant.Field;
@@ -49,6 +50,11 @@ public static class RetailText
         }
         return Fill(text, tokens, strings, numbers);
     }
+
+    /// <summary>Whether a converted string centres its lines (the retail code fb 04).</summary>
+    public static bool IsCentred(JsonObject? entry) =>
+        entry?["tokens"] is JsonArray tokens
+        && tokens.Any(t => t is JsonObject o && o["type"]?.GetValue<string>() == "centre");
 
     public static string Entry(JsonArray? list, int index, params string[] values) =>
         list != null && index >= 0 && index < list.Count ? Fill(list[index] as JsonObject, values) : "";

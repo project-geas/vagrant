@@ -18,6 +18,9 @@ public sealed class MagicMenuState
 {
     public int MagicClass { get; set; } = -1;
     public int Cursor { get; set; }
+    /// <summary>The list's first visible row. The retail's window keeps its place while the cursor walks
+    /// inside it (the longplay's teleport list) and follows the cursor only when the cursor leaves it.</summary>
+    public int Scroll { get; set; }
 
     /// <summary>The spell a grimoire teaches: its action, or the next level of a levelled spell (106..133) already known.</summary>
     public static int GrimoireSpell(int action, ICollection<int> knownSpells)
@@ -56,6 +59,7 @@ public sealed class MagicMenuState
                 if (classSpells(Cursor).Count == 0) return new(MagicAction.Stay, MenuSound.Invalid);
                 MagicClass = Cursor;
                 Cursor = 0;
+                Scroll = 0;
                 return new(MagicAction.Stay, MenuSound.Select);
             }
             if (pressed("ps_triangle") || pressed("ps_cross"))
@@ -68,6 +72,7 @@ public sealed class MagicMenuState
             if (step != 0 && teleportChoices.Count > 1)
             {
                 Cursor = (Cursor + step + teleportChoices.Count) % teleportChoices.Count;
+                Scroll = Window(Cursor, Scroll, teleportChoices.Count);
                 sound = MenuSound.Change;
             }
             if (pressed("ps_circle") && teleportChoices.Count > 0)
@@ -85,6 +90,7 @@ public sealed class MagicMenuState
         if (step != 0 && spells.Count > 1)
         {
             Cursor = (Cursor + step + spells.Count) % spells.Count;
+            Scroll = Window(Cursor, Scroll, spells.Count);
             spellSound = MenuSound.Change;
         }
         if (pressed("ps_circle") && spells.Count > 0)
@@ -99,6 +105,16 @@ public sealed class MagicMenuState
             return new(MagicAction.Stay, MenuSound.Leave);
         }
         return new(MagicAction.Stay, spellSound);
+    }
+
+    /// <summary>The window's new top: it follows the cursor only when the cursor leaves the eight rows it
+    /// shows, and keeps its place while the cursor walks inside them.</summary>
+    private static int Window(int cursor, int scroll, int count)
+    {
+        if (count <= 8) return 0;
+        if (cursor < scroll) return cursor;
+        if (cursor >= scroll + 8) return cursor - 7;
+        return scroll;
     }
 }
 

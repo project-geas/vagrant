@@ -135,7 +135,7 @@ public sealed class FieldMenuController
     private int _equip, _slot, _statPage;
     private int _itemAction = -1;
     private string _note = "", _actionRefusal = "", _learned = "";
-    private bool _artsRefused, _shortcut, _loadingGame, _dataLoading, _bagDimmed, _hasChest;
+    private bool _artsRefused, _shortcut, _loadingGame, _dataLoading, _bagDimmed, _hasChest, _chestLeaving;
 
     private JsonObject? _blade, _grip, _combineResult;
     private CombinePart? _combining, _combineSecond;
@@ -204,19 +204,19 @@ public sealed class FieldMenuController
     {
         _listVisible = visible;
         if (!visible) _menuOverlay.ClearLayer("menu_list");
-        else { _listPresenter.Compose(_listLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
+        else { _listPresenter.Compose(_listLayer, "labels", "cursor", "digits", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
     }
 
     private void SetList(MenuListPage p)
     {
-        _listPresenter.Set(p.Entries, p.Chosen, p.Header, p.Help, p.Note, p.Prompt, p.Titled, p.Sub, p.Kinds, p.Cost, p.Icons, p.HeaderDimmed, p.Buttons);
-        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
+        _listPresenter.Set(p.Entries, p.Chosen, p.Header, p.Help, p.Note, p.Prompt, p.Titled, p.Sub, p.Kinds, p.Cost, p.Icons, p.HeaderDimmed, p.Buttons, p.MoreAbove, p.MoreBelow);
+        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", "digits", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
     }
 
     private void SetListPrompt(string[] rows, int cursor, (int X, int Y) prompt)
     {
         _listPresenter.Set(rows, cursor, prompt: prompt);
-        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
+        if (_listVisible) { _listPresenter.Compose(_listLayer, "labels", "cursor", "digits", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("menu_list", _listLayer); }
     }
 
     private void SetBagVisible(bool visible)
@@ -226,9 +226,9 @@ public sealed class FieldMenuController
         else { _bagPresenter.Compose(_bagLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
     }
 
-    private void SetBag(IReadOnlyList<GadgetBagEntry> entries, int cursor, int[] carried)
+    private void SetBag(IReadOnlyList<GadgetBagEntry> entries, int cursor, int[] carried, bool focused)
     {
-        _bagPresenter.Set(entries, cursor, carried);
+        _bagPresenter.Set(entries, cursor, carried, focused);
         if (_bagVisible) { _bagPresenter.Compose(_bagLayer, "labels", "cursor", _systemFont != null ? "system_font" : "system", _systemFont); _menuOverlay.SetLayer("gadget_bag", _bagLayer); }
     }
 
@@ -306,11 +306,15 @@ public sealed class FieldMenuController
     public void Show(bool open)
     {
         _visible = open;
+        // The command menu opens on its first usable row: the retail's own frame (map4kfull/f_039) opens it
+        // on MAGIC, with the leaf on the first row.
+        if (open) _row = FirstUsable();
         if (!open) { _menuOverlay.ClearLayer("menu_panel"); _map.Visible = false; }
         if (_shortcut) _host.DimField(0);
         _shortcut = false;
         _itemAction = -1;
         _actionRefusal = "";
+        _chestLeaving = false;
         _setup = -1;
         _setupTarget = null;
         _host.CoverHud(open);
@@ -340,6 +344,7 @@ public sealed class FieldMenuController
         foreach (string button in new[] { "ps_circle", "ps_cross", "ps_triangle", "ps_square" })
             if (_host.IsActionPressed(button)) _chestHeld.Add(button);
         _hasChest = true;
+        _chestLeaving = false;
         _cursor = 0;
         RefreshPage();
     }
@@ -397,6 +402,13 @@ public sealed class FieldMenuController
         }
         RefreshPage();
         return true;
+    }
+
+    /// <summary>The command menu's first row the player can use: the retail opens the menu on it.</summary>
+    private int FirstUsable()
+    {
+        for (int i = 0; i < Rows.Length; i++) if (Usable(i)) return i;
+        return Items;
     }
 
     private bool Usable(int row) => row is Items or Status or Data or Options or Score
@@ -1148,6 +1160,37 @@ public sealed class FieldMenuController
         else if (pressed("ps_triangle") || pressed("ps_cross")) { _page = -1; _host.MenuSound(MenuLeave); }
     }
 
+    /// <summary>
+    /// The retail's question when the player ends a chest that still holds things: YES leaves it, NO stays
+    /// (m_014, g_0194). The chest's list loses the cursor while the question stands.
+    /// </summary>
+    private bool StepChestPrompt(Func<string, bool> pressed, int step)
+    {
+        if (step != 0) { _cursor = (_cursor + step + 2) % 2; _host.MenuSound(MenuChange); }
+        if (pressed("ps_circle"))
+        {
+            if (_cursor == 0)
+            {
+                _chestLeaving = false;
+                _hasChest = false;
+                _host.SystemBoxText = "";
+                Show(false);
+                return false;
+            }
+            _chestLeaving = false;
+            _host.SystemBoxText = "";
+            _host.MenuSound(MenuLeave);
+        }
+        else if (pressed("ps_triangle") || pressed("ps_cross"))
+        {
+            _chestLeaving = false;
+            _host.SystemBoxText = "";
+            _host.MenuSound(MenuLeave);
+        }
+        RefreshPage();
+        return true;
+    }
+
     private string Use(int id)
     {
         if (_host.Ashley is not { } ashley) return "";
@@ -1383,14 +1426,14 @@ public sealed class FieldMenuController
                             if (!Inv.Spells.Contains(spell) && _host.Cast(spell, () => Read(id, spell)).Length == 0) return false;
                             _note = Use(id);
                             if (_learned.Length > 0) _host.Announce(23, _learned);
-                            else if (_note.Length > 0) _host.Message(_note);
+                            else if (_note.Length > 0) _host.Message(_note, centred: false);
                             return false;
                         }
                         if (!_host.AimConsumable(definition, () => Use(id)))
                         {
                             string note = Use(id);
                             if (definition.ContainsKey("name")) _host.Announce(27, Str(definition, "name"));
-                            else if (note.Length > 0) _host.Message(note);
+                            else if (note.Length > 0) _host.Message(note, centred: false);
                         }
                         return false;
                     }
@@ -1402,6 +1445,7 @@ public sealed class FieldMenuController
         {
             if (_page == Chest && _hasChest)
             {
+                if (_chestLeaving) return StepChestPrompt(pressed, step);
                 int count = _host.ChestCount();
                 if (count > 1 && step != 0) { _cursor = (_cursor + step + count) % count; _host.MenuSound(MenuChange); }
                 if (pressed("ps_circle") && count > 0)
@@ -1412,7 +1456,15 @@ public sealed class FieldMenuController
                     for (int i = 0; i < _host.ChestCount();) if (!_host.TakeFromChest(i)) i++;
                     _host.MenuSound(_host.ChestCount() < before ? 13 : MenuInvalid);
                 }
-                else if (pressed("ps_triangle") || pressed("ps_cross")) { _host.MenuSound(MenuLeave); _hasChest = false; Show(false); return false; }
+                else if (pressed("ps_triangle") || pressed("ps_cross"))
+                {
+                    // The retail asks before it leaves a chest that still holds things (m_014).
+                    _chestLeaving = true;
+                    _cursor = 0;
+                    _host.MenuSound(MenuLeave);
+                    RefreshPage();
+                    return true;
+                }
                 count = _host.ChestCount();
                 if (count == 0) { _hasChest = false; Show(false); return false; }
                 _cursor = Math.Min(_cursor, count - 1);
@@ -1529,14 +1581,21 @@ public sealed class FieldMenuController
         bool bagVisible = _visible && _page == Chest && _hasChest;
         SetBagVisible(bagVisible);
         if (!_visible) return;
-        if (bagVisible) SetBag(_host.ChestEntries(), _cursor, Inv.BagCounts());
+        if (bagVisible) SetBag(_host.ChestEntries(), _cursor, Inv.BagCounts(), !_chestLeaving);
+        if (_chestLeaving)
+        {
+            SetListVisible(true);
+            SetListPrompt(new[] { CheckString(1), CheckString(2) }, _cursor, (194, 148));
+            _host.OpenSystemBox(4, 1, centred: false);
+            _host.SystemBoxText = Str(Content.Data("gadget_bag"), "leave");
+        }
 
         bool abilityList = _page == Abilities;
         bool panel = _renaming == null && _page >= 0 && !statusPage && !(_page == Map && Content.Data("map_menu") != null) && _page != Chest && _page != Container && _page != Data && _page != Reclaim && !artsList && _page != Items && !abilityList;
         if (_page < 0)
             SetList(FieldMenuPages.BuildCommandList(Content, _row, _host.BattleDrawn, Usable));
         else if (magicList)
-            SetList(FieldMenuPages.BuildMagicPage(Content, _magic.MagicClass, _cursor, _shortcut, _host.Flags, _host.TeleportAvailable, _host.TeleportChoices, _host.CanTeleport, _host.TeleportCost, Inv.Spells, SpellCastable));
+            SetList(FieldMenuPages.BuildMagicPage(Content, _magic.MagicClass, _cursor, _magic.Scroll, _shortcut, _host.Flags, _host.TeleportAvailable, _host.TeleportChoices, _host.CanTeleport, _host.TeleportCost, Inv.Spells, SpellCastable));
         else if (artsList)
             SetList(FieldMenuPages.BuildArtsPage(Content, _arts.Category, _arts.ViewingCategories, _cursor, _shortcut, _host.BattleDrawn, _host.Ashley?.Category ?? 0, Inv.Arts, _host.ArtKills, ArtUsable));
         else if (reclaimList)

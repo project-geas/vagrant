@@ -202,7 +202,9 @@ public sealed class DialogueConversion
         return new JsonObject { ["parts"] = partList, ["vertices"] = vertexList, ["polygons"] = polygons };
     }
 
-    /// <summary>The speech balloons' shapes, and the paper they are drawn on among the images.</summary>
+    /// <summary>The speech balloons' shapes, and the paper they are drawn on among the images. The console filled
+    /// the shape with the disc's 64x64 paper tile repeated every 64 screen pixels, so the image is the tile repeated
+    /// over the console's 320x224 screen.</summary>
     public JsonObject Balloons(IDictionary<string, RasterImage> images)
     {
         int page = (int)BitConverter.ToUInt32(_system, 4), fontOffset = (int)BitConverter.ToUInt32(_system, 28);
@@ -216,7 +218,7 @@ public sealed class DialogueConversion
                 int colour = BitConverter.ToUInt16(_system, clut + index * 2);
                 tile.SetPixel(x, y, TitleConversion.ToColor((ushort)colour, false));
             }
-        images["dialogue_paper"] = tile;
+        images["dialogue_paper"] = Paper(tile);
 
         var shapes = new JsonArray();
         for (int index = 0; index < BalloonShapes; index++)
@@ -226,6 +228,17 @@ public sealed class DialogueConversion
             shapes.Add(Balloon(_battle, at));
         }
         return new JsonObject { ["paper"] = "dialogue_paper", ["shapes"] = shapes };
+    }
+
+    /// <summary>The paper tile repeated over the console's screen, so a balloon's face can be cut from it.</summary>
+    private static RasterImage Paper(RasterImage tile)
+    {
+        const int Columns = 6, Rows = 4;
+        var paper = new RasterImage(tile.Width * Columns, tile.Height * Rows);
+        for (int row = 0; row < Rows; row++)
+            for (int column = 0; column < Columns; column++)
+                paper.CopyFrom(tile, 0, 0, tile.Width, tile.Height, column * tile.Width, row * tile.Height);
+        return paper;
     }
 
     /// <summary>The character a pixel of horizontal offset is written as; the dialogue font gives it a one-pixel advance.</summary>
@@ -293,9 +306,15 @@ public sealed class DialogueConversion
     {
         public readonly record struct Glyph(int X, int Y, int W, int H, int Advance);
         private readonly Dictionary<char, Glyph> _glyphs = new();
+        /// <summary>
+        /// The grid the glyphs stand on: a cell is <see cref="VagrantFieldController.PixelAspect"/> as wide as it is
+        /// high, so a glyph's square of screen pixels stands that many columns wide and that much shorter in rows.
+        /// </summary>
+        private readonly float _cellAspect;
 
-        public FontSheet(JsonObject definition)
+        public FontSheet(JsonObject definition, float cellAspect = 1f)
         {
+            _cellAspect = cellAspect;
             if (definition["glyphs"] is not JsonObject glyphs) return;
             foreach (var (key, node) in glyphs)
             {
@@ -307,6 +326,9 @@ public sealed class DialogueConversion
                     r[2]?.GetValue<int>() ?? Cell, r[3]?.GetValue<int>() ?? Cell, adv);
             }
         }
+
+        /// <summary>The glyph cell's height in rows, which is where a baseline stands from the cell's top.</summary>
+        public float CellHeight => Cell * _cellAspect;
 
         public float Measure(string text)
         {
@@ -330,7 +352,7 @@ public sealed class DialogueConversion
                 if (c == HairSpace) { cx += scale; continue; }
                 if (!_glyphs.TryGetValue(c, out var g)) { cx += 6f * scale; continue; }
                 if (c != ' ')
-                    layer.Sprite(atlasId, g.X, g.Y, g.W, g.H, cx, y, g.W * scale, g.H * scale, tint);
+                    layer.Sprite(atlasId, g.X, g.Y, g.W, g.H, cx, y, g.W * scale, g.H * scale * _cellAspect, tint);
                 cx += g.Advance * scale;
             }
         }

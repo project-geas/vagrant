@@ -1,6 +1,57 @@
 # Fields
 
-New Game opens zone 1, map 0: `MAP/ZONE001.ZND` and the first map it lists, `MAP/MAP001.MPD` (Duke Bardorba's manor at Graylands). The installer verifies every file on the disc against the retail digest and keeps it as the disc holds it (with each file's start sector, for the game's tables that address files by sector). As the console does, the game decodes what it needs when it needs it: `runtime/FieldContent.cs` converts the room with `installation/MapConversion.cs` into a shared-engine field document (`field_z001_m00`) and its textures, which `scenes/field/FieldView.cs` gives to the engine's `FieldScene`. Events, characters, weapons, effects, overlays and the menus' data are decoded the same way, each once a session.
+This document is the field runtime's own notebook: what the retail disc holds,
+how each format is decoded, what the game does with it, and how the result was
+measured against the retail game. It is a working record, not a tutorial.
+
+Everything here was read out of the player's own disc and confirmed against
+retail footage. Where a measurement is given, it is a measurement; where
+something is not known, the **Open gaps** section says so rather than
+guessing.
+
+The rules themselves live in `gameplay/field/` and `gameplay/battle/`, and the
+ownership boundary is in [ENGINE_CONTRACT.md](ENGINE_CONTRACT.md). The engine
+interfaces the field is drawn through are in
+[ENGINE_INTERFACE.md](ENGINE_INTERFACE.md).
+
+## Contents
+
+| Section | Covers |
+| --- | --- |
+| [Zone textures](#zone-textures) | The ZND's TIM images and the emulated VRAM they are uploaded into. |
+| [Room geometry](#room-geometry) | The MPD's sections, its geometry and its model list. |
+| [Collision](#collision) | The walkmesh, the tile attributes and the pathfinding. |
+| [Colour](#colour) | The palette, the light map and the colour transforms. |
+| [Characters](#characters) | The SHP models, the SEQ animations, the props and the enhanced settings. |
+| [Event scripts](#event-scripts) | The script section, the opcodes and the flow runtime. |
+| [Ashley and the room's characters](#ashley-and-the-rooms-characters) | The player actor and the room's own cast. |
+| [Gameplay camera](#gameplay-camera) | The 30 Hz camera's octants, zoom and clamps. |
+| [Player control](#player-control) | Walking, running, climbing, jumping and falling. |
+| [Battle](#battle) | Combat, the resolver, the targeting and the enemy planner. |
+| [Weapons](#weapons) | The weapon tables, the assembly and the trails. |
+| [Doors and tiles](#doors-and-tiles) | The tile attributes, the doors and the transitions. |
+| [The inventory and the room's treasures](#the-inventory-and-the-rooms-treasures) | Items, the gadget bag, the chests and the storage. |
+| [Results](#results) | The end-of-game reckoning and the ranks. |
+| [Quick Manual pictures](#quick-manual-pictures) | The manual's pages and their atlases. |
+| [The menu](#the-menu) | The console's screen menus: MAGIC, ITEMS, STATUS, MAP, DATA and the workshop. |
+| [Crates and blocks](#crates-and-blocks) | The crates, the magnetic blocks and the collapsing stacks. |
+| [Saving](#saving) | The memory card, the save pictures and the New Game+ record. |
+| [Event conditions](#event-conditions) | The room's trigger conditions. |
+| [Event characters](#event-characters) | The scripts that move, sound and dress the cast. |
+| [Overlays, sky and rain](#overlays-sky-and-rain) | The full-screen overlays, the sky and the weather. |
+| [Music and sound](#music-and-sound) | The sound driver, the music and the effects. |
+| [Speech balloons](#speech-balloons) | The balloon's paper, its tail and its placement. |
+| [Head tracking](#head-tracking) | The actors' head turns. |
+| [The ending](#the-ending) | The credits bytecode and its illustrations. |
+| [Visual effects](#visual-effects) | The particle effects and their programs. |
+| [Open gaps](#open-gaps) | What is still not converted. |
+
+Four topics are not sections of their own because they apply to the whole
+field: the window shape, the screen's pixels and its pitch, the colour space,
+and the decoding and its cache. They are the paragraphs that open this
+document.
+
+New Game opens zone 1, map 0: `MAP/ZONE001.ZND` and the first map it lists, `MAP/MAP001.MPD` (Duke Bardorba's manor at Graylands). The installer verifies every file on the disc against the retail digest and keeps it as the disc holds it (with each file's start sector, for the game's tables that address files by sector). As the console does, the game decodes what it needs when it needs it: `gameplay/FieldContent.cs` converts the room with `gameplay/installation/MapConversion.cs` into a shared-engine field document (`field_z001_m00`) and its textures, which `tests/harness/FieldView.cs` gives to the engine's `FieldScene`. Events, characters, weapons, effects, overlays and the menus' data are decoded the same way, each once a session.
 
 **Window shape.** The field fills a window of any shape (the project stretches with `expand`). Retail's field projects about line 112 of its 240-line frame (BATTLE.PRG 0x8007A60C) and its display shows lines 0 to 223 (0x800761A8 sets the screen to 224 lines), so the camera keeps those 224 lines at its projection distance (its vertical field of view, 2 atan(112 / H)), and a window wider than 4:3 sees more of the room to the sides. What is laid out on the screen is scaled to the same 224 lines, line 0 at the window's top; lines 224 to 239 are not seen, as on the console. The sky panorama and the dome map a screen pixel by the window's height, so they widen rather than stretch. What is laid out on the 320 by 240 screen (the HUD, the system box, the simple map, the command list, the gadget bag, the item menu) is scaled by the window's height and keeps to the edge it stands by on retail's screen: the HP, MP and RISK blocks, the figure, the item menu's strip and STATUS, its panels and the descriptions to the left edge; BATTLE MODE, the part list, the simple map, the command list, the bag's panel and the menus' lists to the right; the system box and the item menu's backdrop with Ashley stay in the middle (`FieldView.Pin`). A picture drawn over the room (an overlay layer in mode 0) stands centred between black bars, as a pre-rendered screen; balloons and the dialogue layer stay on the centred screen.
 
@@ -123,17 +174,17 @@ have their own skeleton and global attachment transform; their numeric or named 
 never be evaluated through the body skeleton. Hidden attachment parents remain hidden during
 projection, and the body's own pose stays independent.
 
-`installation/CharacterConversion.cs` turns an SHP model and its SEQ animation sets into a skinned glTF rig. `RetailContent.Rig` builds it when the field first spawns the character, and `FieldScene.PrepareRigBank` and `ActivateRig` attach it to an actor.
+`gameplay/installation/CharacterConversion.cs` turns an SHP model and its SEQ animation sets into a skinned rig (`Wol.Engine.Models.RiggedModel`). `FieldContent` compiles it through the engine’s `IAssetBackend` the first time the field needs the character and keeps the artifact in the cache; the host binds it to an actor and plays the requested animation set.
 
 - **Props.** Loose models with a zero centre (including the opening’s swords and bolts) keep neutral root and hip bones. An animated prop holds its last pose when its event clip ends, as do characters; glTF loop flags are restored from the decoder’s explicit clip list. Static humanoid props with a nonzero centre (the opening's dead men, 0x73 to 0x76) gets one clip, `rest`, which the field plays in place of the base idle. Its root stands half its bone 1 length above the actor's place, as the actor renderer lifts every model (BATTLE.PRG 0x800AF620 adds half the model's word at +0x50, bone 1's length, to the drawn height), and its bone 1 takes the standing turn every humanoid animation set gives the hip as its base, (2048, 0, 6144) in 8192ths of a turn. The props are modelled as they lie in their scenes, so unturned they stood on end: Episode 1 at 16:50 (MAP172) has the man slumped in the chair and the man spread on his back across the sloping table, which the script's angles (33) tilt him to fit. The man slumped in MAP172's chair (0x73) is a measured exception: retail draws him against the chair's back, 54 units from the place his script gives him (53 ahead and 11 to one side in his own frame), so his `rest` root carries that offset. It was fitted by rendering him over a grid of places and scoring each against Episode 1 at 16:51 (from beside the chair) and 16:54 (over Ashley's shoulder); the same fit leaves the man on the table (0x74) where his script puts him, and a different turn or tilt about his place fits worse. How retail comes by the offset was not found: the draw routine (0x800B1A68) gives bones 0 and 1 the actor's own matrix, built from its place and angles, and nothing read there moves him.
 
-- **Enhanced 2D art and text** (the engine's graphics panel: Enhanced 2D art, on at 2x, and Enhanced text, on at 4x, each 2x, 4x or 8x). What is drawn on the 320 by 240 screen, the HUD, the menus, the balloons' paper, overlays and the ending's pictures, comes from `RetailContent.ScreenTexture`, enlarged at load by the engine's `PixelArtScaler` (Scale2x for art, which keeps the palette; anti-aliased for the HUD's lettering) while it reports its original size, so every region drawn of it is placed as before. The bitmap fonts load through the engine's `BitmapFontAsset` at the text factor, their glyph metrics unchanged. A change of either setting remakes the kept pictures and fonts in place. The title draws into fixed-size viewports of the retail screen and the field's 3D textures (rooms, characters, effects) are not affected.
-- **Enhanced characters** (`runtime/CharacterQuality.cs`, Settings › Characters, a saved preference; Original by default, which every footage comparison uses). Made at runtime from the installed rigs, nothing stored:
+- **Enhanced 2D art and text** (the engine's graphics panel: Enhanced 2D art, on at 2x, and Enhanced text, on at 4x, each 2x, 4x or 8x). What is drawn on the 320 by 240 screen, the HUD, the menus, the balloons' paper, overlays and the ending's pictures, comes from `FieldContent.Image`, enlarged at load by the engine's `PixelArtScaler` (Scale2x for art, which keeps the palette; anti-aliased for the HUD's lettering) while it reports its original size, so every region drawn of it is placed as before. The bitmap fonts load through the engine's `BitmapFontAsset` at the text factor, their glyph metrics unchanged. A change of either setting remakes the kept pictures and fonts in place. The title draws into fixed-size viewports of the retail screen and the field's 3D textures (rooms, characters, effects) are not affected.
+- **Enhanced characters** (`the engine’s CharacterQuality`, Settings › Characters, a saved preference; Original by default, which every footage comparison uses). Made at runtime from the installed rigs, nothing stored:
   - textures are scaled up four times: doubled twice by an edge-following pixel-art scaler (a quarter takes a neighbour's colour where that neighbour and the next one round agree across the corner and the opposite pair differ; colours alike within 48 in brightness, 7 and 6 in the colour differences; transparent texels only match each other), then each texel blended with its alike neighbours (5 by 5, one pass, within 12 in brightness, so low-contrast folds such as a hood's keep their lines) and sharpened a little against that blend; drawn with mipmaps and smooth, anisotropic filtering;
   - a head that is one shell (the one-sided faces wholly on the head bone, the bone whose part byte is 1: at least 20 edges, at most one in 40 shared by more than two faces, at most three tenths open) is divided twice; a layered head (a hood over a face, as MAP003's hooded soldier, or a helmet) is not, as lifting its outer layer pushes it through the inner one. Its faces are each new edge point lifted onto the curved-triangle edge between its corners' averaged normals; border edges stay straight, so the head meets neck and hair where it did. Vertex colours and alpha are interpolated along each divided edge too, preserving the original shading;
   - smooth normals (per bone, corners at one place shared) and per-pixel shading: a light from above, to the camera's left and in front, that turns with the camera (0.7, wrapped Lambert, no highlights), and an even fill (0.55). Rooms and effects are unshaded, so only characters take it; the room's light map still tints them as before. The item menu's Ashley stays unshaded.
   The render scale (up to 200 %) and antialiasing in the shared graphics panel supersample their outlines further.
-- **Enhanced lighting** (`runtime/FieldLighting.cs`, Settings › Lighting, a saved preference; Original by default). Bright things bloom (glow over 0.9 of white, levels 2 to 5 averaged, added: summed, a bright surface's own bloom washed it to a white disc, as on the Wyvern's chest in evt0007); nothing blooms while the screen echo is drawn; on an HDR display effects' added sprites (fire, magic) are drawn brighter than white, as far as the display's headroom, at most three times (a display without headroom gets the disc's colours: brighter there only flattened spells to white discs); and each effect casts a light from its added sprites' middle, coloured by their texels and tints, its strength following how much of them there is, so firelight flickers on the characters near it (when they are drawn enhanced and take light).
+- **Enhanced lighting** (`the engine’s FieldLighting`, Settings › Lighting, a saved preference; Original by default). Bright things bloom (glow over 0.9 of white, levels 2 to 5 averaged, added: summed, a bright surface's own bloom washed it to a white disc, as on the Wyvern's chest in evt0007); nothing blooms while the screen echo is drawn; on an HDR display effects' added sprites (fire, magic) are drawn brighter than white, as far as the display's headroom, at most three times (a display without headroom gets the disc's colours: brighter there only flattened spells to white discs); and each effect casts a light from its added sprites' middle, coloured by their texels and tints, its strength following how much of them there is, so firelight flickers on the characters near it (when they are drawn enhanced and take light).
 - **Heads.** A head bone's own faces (the bone whose part byte is 1) are drawn from both sides: culled one-sided, the layers at the back of some heads leave cracks that the PSX's 320 by 240 hides under a pixel but a higher resolution shows (the Duke's knight, model 01, MAP001: the wall through the back of his hair, closed only by faces 214 to 216 together). A layered head (a tenth or more of its edges shared by more than two faces: the hooded soldier of zone 3, 17 of 88) keeps its faces one-sided, as both sides of a hood and its lining would cover each other. A dark backing behind every one-sided face was tried and dropped: it showed as dark shapes behind thin pieces with nothing close behind them (an ear, a hair spike).
 - **Near the camera** (`EventActor.ProjectAsRetail`). The character renderer (BATTLE.PRG around 0x800B3B30) projects every corner with the GTE (RTPT) and draws a face whose normal clip is positive, at its average depth. The GTE divides the projection distance by a corner's depth only down to half of it (the quotient saturates at 2), so a corner nearer than H / 2 after the view's scale (`ec` over 4096), or behind the eye (its depth held at 0), is placed as if it stood at H / 2, and its screen place is held to -1024..1023; the GPU then drops a face over 1023 pixels across or 511 down. The model is not drawn when every corner is behind the eye (0x800B3A68 returns its corners' depths ORed, 0 then). When a bone of the posed rig stands within the limit plus 256 units, each corner goes through the current pose on the CPU, and if any is nearer than the limit a stand-in mesh with each corner at retail's screen place, at its own depth, is drawn instead (its faces culled by their materials on that winding, as the normal clip does). The stand-in hangs from the camera, in its frame: the camera is drawn at its presentation sample between event ticks, and a stand-in left in the world was seen from that other place, its corners held just past the eye thrown across the frame (the shot tracking the bolt into Sydney's back in evt0004 smeared Ashley, beside and just behind the eye, over the whole picture; so did Ashley under the camera in evt0006's shots of the wyvern). This is MAP008's close-up of Ashley (H 300 under `ec 77`, the limit at 62 units, her body 37 from the eye): retail shows her face and chest where the plain projection showed only her neck. A rig the eye stands inside (inside one of its pieces: a bone's own corners' bounds in that bone's posed frame; a box round the whole posed body took a camera merely beside the Duke's knight in MAP001 and hid him mid-shot) is not drawn at all: with the camera in MAP023's stand (Episode 1, 19:58, "An agent with no combat experience…"), nothing of it shows where its nearer faces would fall; how retail rejects it was not read. Effect sprites' corners go through the same limit (`FieldEffect.NearLimit`).
 
@@ -180,7 +231,7 @@ projection, and the body's own pose stays independent.
 
 ## Event scripts
 
-`installation/EventConversion.cs` translates the MPD script section into shared-engine flows when the room's event is first needed. No opcode interpreter runs in the game.
+`gameplay/installation/EventConversion.cs` translates the MPD script section into shared-engine flows when the room's event is first needed. No opcode interpreter runs in the game.
 
 **Script layout**
 - The section starts with a header of u16 offsets: total length, text table, and two further tables. Opcodes start at 0x10.
@@ -192,7 +243,7 @@ projection, and the body's own pose stays independent.
 - Controls: 0xE5 new page, 0xE6 the continue arrow, 0xE7 end, 0xE8 new line (13 pixels down), 0xF8 print speed, 0xF9 sound effect, 0xFA *n* a horizontal offset of *n* pixels (the word space is 6), and 0xFB a vertical offset, font table, justification or colour.
 
 **Dialogue font**
-- `installation/DialogueConversion.cs` converts the first font table of BATTLE/SYSTEM.DAT: 189 glyphs in 12×12 cells, 21 per row, at 4 bits through a grey ramp.
+- `gameplay/installation/DialogueConversion.cs` converts the first font table of BATTLE/SYSTEM.DAT: 189 glyphs in 12×12 cells, 21 per row, at 4 bits through a grey ramp.
 - Advances come from the field engine's width table (BATTLE.PRG 0x83010): 6 pixels, or 12 for symbols.
 
 **Threads**
@@ -200,7 +251,7 @@ projection, and the body's own pose stays independent.
 - Each thread becomes its own flow. The presentation starts it on a `thread.start` command (a thread started again starts over; one that starts itself stops at the end of that batch and starts over once the frame's flows have run) and completes a `thread.join` once its flow has ended.
 
 **Runtime**
-- A room's flows are compiled once, when its event first starts, onto `scenes/field/EventWorld.cs`: the 1024 state flags, the switch byte (46, 47), the loop counters (4a) and the requested skip. Conditions, effects, waits and commands are bound to those fields then; the engine's `FlowRuntime` runs them with no JSON in its loop.
+- A room's flows are compiled once, when its event first starts, onto `gameplay/field/EventInterpreter.cs`: the 1024 state flags, the switch byte (46, 47), the loop counters (4a) and the requested skip. Conditions, effects, waits and commands are bound to those fields then; the engine's `FlowRuntime` runs them with no JSON in its loop.
 - The field presents each command with a receipt from the runtime and completes the receipt when what the command waits on is done. The event clock advances once per 30 Hz event frame.
 
 **Batches and waits**
@@ -210,7 +261,7 @@ projection, and the body's own pose stays independent.
 
 **Commands**
 - Commands keep retail units: map units with y down, 4096 angle units per turn, and frames of the 30 Hz event clock.
-- `scenes/field/FieldView.cs` presents them. `EventCamera` is the retail camera; `EventActor` handles actor motion, animation and bone attachment.
+- The engine’s `IPortableFieldPresentation` presents them; the legacy Godot harness’s `tests/harness/FieldView.cs` is the older adapter for the same job. `EventCamera` is the retail camera; `EventActor` handles actor motion, animation and bone attachment.
 
 **Local events and banks**
 - A room's local events, which its conditions start, are scripts in the MPD's fourth section (offset and length at bytes 24 and 28). The section opens with a u16 offset table, one entry per event, which runs up to its first event. A condition's event id with bit 15 set names entry id & 0xF (`event_zNNN_mNN_lN`); otherwise it names EVENT/nnnn.EVT.
@@ -243,7 +294,7 @@ projection, and the body's own pose stays independent.
 
 ## Gameplay camera
 
-When an event ends, the camera returns to the gameplay view around Ashley (`scenes/field/GameplayCamera.cs`). A room fades in on that view where she arrives, and while she plays the event camera stands with it, so an event that hands the camera back without having moved it (a room's entry script) returns at once, and one that eases from it starts from what the screen shows. Easing back from wherever the camera last stood made 9,8's entry spend five seconds gliding in from the room's far overview.
+When an event ends, the camera returns to the gameplay view around Ashley (`gameplay/field/GameplayCamera.cs`). A room fades in on that view where she arrives, and while she plays the event camera stands with it, so an event that hands the camera back without having moved it (a room's entry script) returns at once, and one that eases from it starts from what the screen shows. Easing back from wherever the camera last stood made 9,8's entry spend five seconds gliding in from the room's far overview.
 - **View.** The look-at is 90 units above Ashley, and the eye sits at a 3D distance from it, at yaw and pitch.
   - The pitch is −0x180. The distance is 0x600 near or 0x900 far, and Select toggles it. Yaw 0 puts the eye on the +z side.
   - The projection is H 512, with near 64 and far 4096. The far value (`ec`, 128 a step) is no clip: it is the depth at which room polygons turn to their half-size far textures (0x80098194 patches it, over 8, into the renderer at 0x80097590 and 0x800978F8), so the field draws the whole room; MAP007's town lies 3000 to 5000 units beyond its window under `ec 16`.
@@ -259,7 +310,7 @@ When an event ends, the camera returns to the gameplay view around Ashley (`scen
 
 ## Player control
 
-`scenes/field/FieldPlayer.cs` moves Ashley on the retail 30 Hz clock.
+`gameplay/field/FieldPlayer.cs` moves Ashley on the retail 30 Hz clock.
 - **Input.** The stick or d-pad points her relative to the camera; up faces away from the eye.
 - **Speed.** She runs at 18 units a frame by default, and walks at 9 while R2 is held. These are her walk and run stats (10 and 20) scaled by 9/10. The per-frame units are an inference.
 - **Turning.** Her facing turns toward the input the shortest way, covering a twelfth of what remains each frame for 12 frames.
@@ -288,7 +339,7 @@ When an event ends, the camera returns to the gameplay view around Ashley (`scen
 
 ## Battle
 
-`scenes/field/FieldBattle.cs` runs battle in the field on the 30 Hz clock, between Ashley and the room's hostile characters (stance 2, or drawn by 3f).
+`tests/harness/FieldBattle.cs` runs battle in the field on the 30 Hz clock, between Ashley and the room's hostile characters (stance 2, or drawn by 3f).
 - **The weapon.** Circle draws it (battle set animation 9) and Cross sheathes it (10). While it is drawn, Ashley moves by her battle set.
 - **The attack sphere.** Circle with the weapon drawn opens it: an ellipsoid of the weapon's range plus the reach, 32 units a step (320 by 288 by 320 for Ashley), round her body. Time stops while it is open.
   - Every limb inside it is a target, aimed at through the limb's bone (the first bone whose record byte 7 has the limb's number, from 1, in its low nibble) and named by that bone's body part (byte 6: the text table's part, less one), so a wolf's one limb is BODY: an enemy offers exactly the limbs whose points fall inside the ellipsoid about her body, 90 up from her feet, whether or not its body is in (retail footage: the Minotaur within reach offers HEAD and R.LEG, or L.ARM, BODY and L.LEG; a soldier at the edge L.ARM alone). A character without limbs is reached by its body.
@@ -731,7 +782,7 @@ A room's event conditions start events during play. They are in the MPD section 
 - `7a 1` holds the ambient sound (SLUS 0x800913bc with −1 keeps the playing one aside) and `7a 0` brings it back. `78 n` stops (n ≠ 0) or restarts (0) the weather's drift: BATTLE.PRG 0x80090EEC wanders it only while the byte at 0x800F1DCB is clear.
 
 **Overlays**
-- `installation/OverlayConversion.cs` converts full-screen overlays (GIM files): the opening's distant view and location card (`ENKEI.GIM`), and staff credits.
+- `gameplay/installation/OverlayConversion.cs` converts full-screen overlays (GIM files): the opening's distant view and location card (`ENKEI.GIM`), and staff credits.
 - An overlay id maps to its file through the field engine's table at BATTLE.PRG 0x82E08 (sector << 8 | sector count).
 - A GIM is u16 data:
   - per layer: (rows << 8 | columns), a word of strip and palette-block counts, a type, the extra layer count, then a grid of tile entries;
@@ -767,7 +818,7 @@ A room's event conditions start events during play. They are in the MPD section 
 
 ## Music and sound
 
-Music and sound effects play live through the game's own sound driver, as on the console. The driver's code is the verified executable's (`SLUS_010.40`); the resident banks, music sequences, instrument banks and sound banks are the disc's own files, read by the executable's tables. `runtime/SoundDriver.cs` runs the driver in the shared engine's PlayStation audio sandbox (`NativePs1AudioSandbox`) and streams its output:
+Music and sound effects play live through the game's own sound driver, as on the console. The driver's code is the verified executable's (`SLUS_010.40`); the resident banks, music sequences, instrument banks and sound banks are the disc's own files, read by the executable's tables. `gameplay/audio/VagrantSoundDriver.cs` runs the driver in the shared engine's PlayStation audio sandbox (`NativePs1AudioSandbox`) and streams its output:
 - a small R3000A interpreter runs only the driver's code;
 - the sandbox answers its timer, event and SPU-transfer calls;
 - its SPU register writes drive a sound DSP.
@@ -851,7 +902,7 @@ Opcodes 34 (a point, x and z), 39 (a point, x, y and z) and 38 (another actor; 0
 
 ## Visual effects
 
-`installation/EffectConversion.cs` converts each EFFECT/Ennn.P (290 files) with its textures and palette; `scenes/field/FieldEffect.cs` plays it.
+`gameplay/installation/EffectConversion.cs` converts each EFFECT/Ennn.P (290 files) with its textures and palette; `gameplay/field/FieldEffect.cs` plays it.
 
 - **Which effect.** Byte 1 of an action's 52-byte record (the executable's table at 0x8004B9DC) is its visual effect: support spells 1 to 43, attack spells 44 to 87, monster specials 88 to 130, Break Arts 131 to 170, other actions to 202; 203 to 302 are started by events and the battle. A spell plays its effect as it is released, an art as it strikes, and an item as it is used. A blow flashes resident small effect 1 at the struck limb, a miss 0x27 (BATTLE.PRG 0x8006c84c; 0x26 for its other outcomes). Chain and defense abilities flash one too: E000, which BATTLE.PRG keeps at 0x800EC4BC, whose effect n starts at script address 3 n; the ability's byte 1 is its number, and 23, 25, 40, 41 and 44 to 53 are drawn on the defender. Events start one with `a0 n a a` (0x8007be20: from the point (0, 0, 0), at the actor), which only loads it (0x800cf0e8 copies the request and sets the manager loading, then ready): nothing plays until `a1 n` starts part n (0x800cef74, its script at 3 n), each part once (its bit in the mask at 0x800f521c is cleared), and the effect stays ready between parts; `a2 0` waits until every effect has ended (the manager's state at 0x800cf48c; `a2 5`, ready, never waits for installed effects), `a5` clears every effect (0x800cf1a8) but leaves the request loaded, so a later `a1` still starts its other parts (the Dullahan's summoning, EVT0011, clears part 0 and starts part 1, the orbs over the darkened room, at once), and `a3` does nothing outside a skip.
 - **Files.** Effect n is En.P, En_1.FBC (palette rows from VRAM y 241, x 768) and En_k.FBT (64 halfwords by 256 rows at VRAM x 512 + 64 k, y 256), beside the resident E000_0.FBT at x 512 and its palette row 240. An 8-bit page spans two FBT files, so the installer cuts each texture record out of an emulated VRAM into one atlas per effect; a colour of 0 is transparent. Effects whose PLG file is not empty (119) also run code of their own: renderers, which their timelines start (track 4: a frame, a lifetime, the renderer, an emitter record and a parameter).
@@ -877,7 +928,9 @@ Opcodes 34 (a point, x and z), 39 (a point, x, y and z) and 38 (another actor; 0
 - **Palette shifts** (timeline types 6, 7, 9; 0x800D5FF8) call the routine opcode 70 calls (0x8007B29C) with the event's operation (byte 7), the fade value as it is (halfword 2; see **Fades**) and the change r, g, b less 128 in 5-bit steps; the data restores the colours with its own later events. Type 8 shifts the request's bystanders, every other character (0x800D61AC). A script's effect shifts the actor it was requested on as its source.
 - **Drawing.** Each part of a particle's frame is a camera-facing quad of its record's corners times its scale over 4, coloured by its colour curves at its age plus one (doubled less one, 128 a whole) and blended as the record says. With flag 16 the quad turns on screen toward where the particle will be 128 ticks on. An anchor's path, once a timeline starts it, runs from its actor to its target over its limit plus one ticks: straight (linear, eased, or along its path curve) or, for a spline, through a control point off the middle by its control radius and jitter (the retail control points' construction was not read). A sprite is depth-tested at its middle, brought 128 units toward the camera (by its radius alone, tiny sparkles inside a body, as on MAP010's dying soldier, were hidden by it where retail shows them), as the PSX sorts it by its middle against each polygon's mean depth. Its layer mode (0x800D6E44: bits 8 to 11 of the particle's word at +0x60, from the firing event's depth, else its sprite program frame's layer, byte +0x43) moves its ordering-table slot (a quarter of its depth) 8 or 16 nearer (1, 2) or farther (3, 4); 5 puts it in the table's last slot (0x7FE) and 6 to 8 in slots before the table's first (−15, −13, −11). Those last four are drawn behind the whole room: the footage shows the courtyard's lightning (effect 213, mode 6 and 5 glows) behind the manor. Added and subtracted sprites blend in the main view in display space (the project's display-space mode), which is the space the PSX blended in, so a sum is the console's own. A particle's colour curves (0x800D74B0) are read at its colour phase plus one: the phase starts from the emitter's byte 0xC7 (BATTLE.PRG copies bytes 0xC4 to 0xC7, the three curve ids and the phase, to the particle's +0x74) and steps each tick as a byte. Effect atlases keep each texel's STP bit in the alpha (255 set, 254 clear); every atlas checked has it set throughout.
 
-## Not converted yet
+## Open gaps
+
+What is still not converted, and what is known but not yet done. The list is a record of what the retail disc holds that this runtime does not yet reproduce; it is not a promise of parity, and an item here may already be implemented under another owner. Verify against the current code before treating an entry as work.
 
 - **Visuals:**
   - the sky panorama's roll, and the sign of the camera yaw that scrolls it (a level shot does not tell them apart);

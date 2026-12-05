@@ -26,6 +26,10 @@ Android: install the arm64 APK on an Android arm64 device.
 iOS: install the signed arm64 IPA or build the exported Xcode project for an iOS arm64 device.
 
 Project Vagrant source: https://github.com/project-geas/vagrant
+The source at the tag this package was built from is the corresponding source for
+AGPL-3.0, which requires it to be offered to everyone who receives this binary.
+It is offered at that repository; anyone who cannot reach it may ask the
+project's maintainers for the same source.
 Project Vagrant's licence is included as LICENSE. Third-party notices are in licenses/.
 The binary download contains no wol-engine source. Managed binaries can be
 inspected or decompiled; this package does not claim to prevent reverse engineering.

@@ -276,15 +276,17 @@ jobs:
       - name: Verify release archive checksums
         working-directory: release-dist
         run: sha256sum -c *.zip.sha256
-      - name: Publish the verified preview release
+      - name: Publish the verified release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          release_args=(--prerelease --title "Project Vagrant $BUILD_VERSION — unofficial runtime preview" --notes-file distribution/RELEASE-NOTES.txt)
+          # A tag publishes a version: a full release, with the tag verified
+          # against the commit it names. A merge to main publishes a preview
+          # of that merge, under its own preview notes.
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            release_args+=(--verify-tag)
+            release_args=(--title "Project Vagrant ${BUILD_VERSION#v}" --notes-file distribution/RELEASE-NOTES.txt --verify-tag)
           else
-            release_args+=(--target "$GITHUB_SHA")
+            release_args=(--prerelease --title "Project Vagrant $BUILD_VERSION — unofficial runtime preview" --notes-file distribution/PREVIEW-NOTES.txt --target "$GITHUB_SHA")
           fi
           gh release create "$BUILD_VERSION" release-dist/*.zip release-dist/*.zip.sha256 "${release_args[@]}"

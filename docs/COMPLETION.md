@@ -1,13 +1,43 @@
 # Completion and retail comparison audit
 
-The earned normal New Game checkpoint lineage now reaches both final bosses, the epilogue, credits, closing
-results and the actual title menu. The final sequence passes headless and rendered. This establishes main-campaign
-completion through earned saves/checkpoints, not an uninterrupted single-process or fully rendered playthrough,
-and does not certify complete retail equivalence. This audit distinguishes the checks that have run from the
-work they do not establish. The older omissions in FIELD.md include implemented features;
-verify each against the current owner before treating that historical list as a backlog.
+This document is the release audit for Project Vagrant. It says what the checks
+establish, what they do not establish, and what is still open.
+
+## The v1.0 position
+
+**What is finished.**
+
+- The title, the opening movie, the menu wheel, both option pickers and the
+  added Settings item.
+- The field runtime: rooms, characters, event scripts, dialogue, the camera,
+  the player, the inventory, the menus, the workshop, the containers, the
+  chests, the traps, the crates, the results and the endings.
+- Combat: one action resolver shared by the player's turns and the enemy
+  planner, with the retail's targeting, limb splits, gear wear, status timers,
+  body collision and cost payment.
+- The whole campaign: the earned normal New Game checkpoint lineage reaches
+  both final bosses, the epilogue, the credits, the closing results and the
+  actual title menu. The final sequence passes headless and rendered.
+- The post-credits SAVE writes Game Clear Data, and Continue starts New Game+
+  with carried state.
+- The game rules live in a plain .NET library with no engine types in it, and
+  the interface another host would implement is written down in
+  [ENGINE_INTERFACE.md](ENGINE_INTERFACE.md).
+
+**What this does not establish.**
+
+The checks that have run establish main-campaign completion through earned
+saves and checkpoints, not an uninterrupted single-process or fully rendered
+playthrough, and they do not certify complete retail equivalence. The audit
+below distinguishes the checks that have run from the work they do not
+establish.
+
+The older omissions listed in [FIELD.md](FIELD.md) include features that have
+since been implemented; verify each against the current owner before treating
+that historical list as a backlog.
 
 ## Coverage and limits
+
 
 | Check | What it establishes | What remains unverified |
 |---|---|---|
@@ -20,7 +50,9 @@ verify each against the current owner before treating that historical list as a 
 | Title attract demonstrations | Both retail demo starts run to completion without input, alternate by title visit, accept L1 interruption and return to the title flow; headless and rendered checks pass | Full screenshot-by-screenshot comparison against a retail title loop |
 | Retail-screen pixel contract in LDR/HDR | Five-bit blend arithmetic against a known background | Screenshot and timing parity for every 3D scene, camera and effect |
 
-## Confirmed defects and remaining gaps
+## The audit record
+
+Every defect this audit found, what was wrong, what was changed, and what the repair is verified by. The entries are in the order they were found.
 
 - **Intro sword prop attachment, repaired.** The previous check established visibility but missed the
   inverted placement of grip and embedded blade. Attached actors kept a separate position while scripted

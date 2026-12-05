@@ -193,7 +193,7 @@ public sealed partial class EnemyController
         if (!m.Airborne) { Issue(c, 12); return; }
         m.Grounded = true;
         if (m.Pace() is not { } pace) { Face(c); return; }
-        int spd = pace.Speed;
+        int spd = (int)(pace.Speed * FieldSession.PaceFor(c));
         var p = c.Body!.Position;
         int x = (int)p.X, y = (int)p.Y, z = (int)p.Z, gx = m.Goal.X * 128 + 64, gz = m.Goal.Z * 128 + 64;
         int toward = Angle(x - gx, z - gz) & 0xFFF;
@@ -500,6 +500,7 @@ public sealed partial class EnemyController
         if (!plan.Valid) return false;
         if (plan.Nudge) { Nudge(enemy, plan.NudgeX, plan.NudgeZ); return true; }
         mover.WalkSpeed = plan.Speed;
+        mover.Pace = FieldSession.PaceFor(enemy);
         if (plan.AimTurnNeeded)
         {
             actor.Facing = m.AimTurn(actor.Facing, plan.TurnDelta, plan.TurnFrames, 0);
@@ -611,6 +612,7 @@ public sealed partial class EnemyController
         var actor = enemy.Body!;
         m.SetTwist(-2, 0, 0, enemy.Girth > 128 ? 20 : 30);
         int speed = m.Code == 10 ? (m.FlagsB == 32 ? m.SpeedB : m.SpeedA) : (m.FlagsB == 16 ? m.SpeedB : m.SpeedA);
+        speed = (int)(speed * FieldSession.PaceFor(enemy));
         var (nx, ny, nz) = Normalise((int)m.Course.X, (int)m.Course.Y, (int)m.Course.Z);
         int x = (int)MathF.Round(actor.Position.X), y = (int)MathF.Round(actor.Position.Y), z = (int)MathF.Round(actor.Position.Z);
         int facing = At(m.FaceTarget) is { } t ? Angle((int)t.Body!.Position.X - x, (int)t.Body.Position.Z - z) + 2048 : Angle(nx, nz) + 2048;

@@ -22,7 +22,10 @@ public sealed record MenuListPage(
     (string Label, string Value)? Cost = null,
     IReadOnlyList<int>? Icons = null,
     bool? HeaderDimmed = null,
-    IReadOnlyList<int>? Buttons = null);
+    IReadOnlyList<int>? Buttons = null,
+    // The list's scroll: the retail marks the window's head and tail with blue wedges and dims those rows.
+    bool MoreAbove = false,
+    bool MoreBelow = false);
 
 /// <summary>Portable weapon/armour stat snapshot for <see cref="FieldMenuPages.ComputeSlotStats"/>.</summary>
 public readonly record struct EquipStatPiece(
@@ -90,28 +93,41 @@ public static class FieldMenuPages
         return name < classes.Count ? ((classes[name] as JsonObject)?["text"]?.GetValue<string>() ?? "").Split(' ')[0] : "";
     }
 
+    /// <summary>
+    /// The command menu's dimmed rows. The retail lists every command and dims the ones that cannot be used
+    /// (the longplay's command menu, s_0248: BREAK ARTS stands dim under the bright MAGIC and BATTLE
+    /// ABILITIES); BREAK ARTS is dimmed without a weapon drawn as well, for the arts need one to break with.
+    /// </summary>
+    public static int CommandKind(int row, bool weaponDrawn, Func<int, bool> usable) =>
+        !usable(row) || row == FieldMenuController.Arts && !weaponDrawn ? 1 : 0;
+
+    /// <summary>
+    /// The command menu's list. The retail lists every command and dims the ones that cannot be used
+    /// (the longplay's command menu, s_0248: BREAK ARTS stands dim under the bright MAGIC and BATTLE
+    /// ABILITIES), so the list always holds all ten rows and a command that cannot be used is marked greyed.
+    /// </summary>
     public static MenuListPage BuildCommandList(FieldContent content, int selectedRow, bool weaponDrawn, Func<int, bool> usable)
     {
         var names = content.Data("battle_text")?["menu"] as JsonArray;
         var shown = new List<string>();
-        var greyed = new List<int>();
+        var kinds = new List<int>();
         int chosen = 0;
         for (int i = 0; i < CommandRows.Length; i++)
         {
-            if (!usable(i)) continue;
-            if (i == selectedRow) chosen = shown.Count;
             shown.Add(names != null && i < names.Count
                 ? (names[i] as JsonObject)?["text"]?.GetValue<string>() ?? CommandRows[i].ToUpperInvariant()
                 : CommandRows[i].ToUpperInvariant());
-            greyed.Add(i == 1 && !weaponDrawn ? 1 : 0);
+            kinds.Add(CommandKind(i, weaponDrawn, usable));
+            if (i == selectedRow) chosen = i;
         }
-        return new MenuListPage(shown, chosen, Kinds: greyed);
+        return new MenuListPage(shown, chosen, Kinds: kinds);
     }
 
     public static MenuListPage BuildMagicPage(
         FieldContent content,
         int magicClass,
         int cursor,
+        int scroll,
         bool shortcut,
         int[] flags,
         bool teleportAvailable,
@@ -150,7 +166,7 @@ public static class FieldMenuPages
         if (magicClass == 4)
         {
             var teleport = page["teleport_strings"] as JsonArray;
-            int top = Math.Clamp(cursor - 7, 0, Math.Max(0, teleportChoices.Count - 8));
+            int top = Math.Clamp(scroll, 0, Math.Max(0, teleportChoices.Count - 8));
             int count = Math.Min(8, teleportChoices.Count - top);
             var names = new List<string>(count);
             var kinds = new List<int>(count);
@@ -167,13 +183,15 @@ public static class FieldMenuPages
                 Sub: (RetailText.Entry(teleport, 0), -1),
                 Kinds: kinds,
                 Cost: ("MP", teleportCost(chosen).ToString()),
-                Titled: !shortcut);
+                Titled: !shortcut,
+                MoreAbove: top > 0,
+                MoreBelow: top + count < teleportChoices.Count);
         }
 
         var spells = ClassSpells(content, magicClass, learnedSpells);
         var all = (page["classes"] as JsonArray)?[magicClass] as JsonArray;
         int first = new[] { 12, 30, 36, 54 }[magicClass];
-        int sTop = Math.Clamp(cursor - 7, 0, Math.Max(0, spells.Count - 8));
+        int sTop = Math.Clamp(scroll, 0, Math.Max(0, spells.Count - 8));
         int sCount = Math.Min(8, spells.Count - sTop);
         var sNames = new List<string>(sCount);
         var sKinds = new List<int>(sCount);
@@ -191,7 +209,9 @@ public static class FieldMenuPages
             Sub: (RetailText.Entry(strings, magicClass * 3), -1),
             Kinds: sKinds,
             Cost: spells.Count > 0 ? ("MP", SpellCost(content, sChosen).ToString()) : null,
-            Titled: !shortcut);
+            Titled: !shortcut,
+            MoreAbove: sTop > 0,
+            MoreBelow: sTop + sCount < spells.Count);
     }
 
     public static MenuListPage BuildArtsPage(

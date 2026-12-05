@@ -59,7 +59,7 @@ public sealed class MinimapState
     public const float AreaX = 216f, AreaY = 156f, AreaWidth = 96f, AreaHeight = 64f;
 
     private static readonly Rgba32 FloorColour = new(0, 127, 63, 128);
-    private static readonly Rgba32 LineColour = new(0, 95, 47, 128);
+    private static readonly Rgba32 CurrentRoomColour = new(0, 150, 150, 128);
     private static readonly Rgba32 EdgeColour = new(0, 127, 255, 128);
     private static readonly Rgba32 EntryColour = new(255, 0, 127, 255);
     private static readonly Rgba32 ExitColour = new(0, 127, 255, 255);
@@ -96,20 +96,13 @@ public sealed class MinimapState
 
     public int DrawnRedShade => 128 - (int)(Math.Sin(Pulse * 256 * Math.Tau / 4096) * 4096) / 64;
 
-    /// <summary>Computes the 5 border corner colours for the minimap frame.</summary>
+    /// <summary>Computes the 5 border corner colours for the minimap frame, which the field minimap does not draw.</summary>
     public Rgba32[] FrameColours()
     {
-        if (Drawn)
-        {
-            int shade = DrawnRedShade;
-            static Rgba32 Red(int r) => new((byte)Math.Clamp(r, 0, 255), 0, 0, 200);
-            return new[] { Red(shade), Red(shade + 32), Red(shade + 63), Red(shade + 32), Red(shade) };
-        }
-        return new[]
-        {
-            new Rgba32(0, 96, 0, 200), new Rgba32(0, 144, 0, 200), new Rgba32(0, 192, 0, 200),
-            new Rgba32(0, 144, 0, 200), new Rgba32(0, 96, 0, 200),
-        };
+        if (!Drawn) return Array.Empty<Rgba32>();
+        int shade = DrawnRedShade;
+        static Rgba32 Red(int r) => new((byte)Math.Clamp(r, 0, 255), 0, 0, 200);
+        return new[] { Red(shade), Red(shade + 32), Red(shade + 63), Red(shade + 32), Red(shade) };
     }
 
     public Vector2 ProjectLocal(Vector3 v)
@@ -124,12 +117,11 @@ public sealed class MinimapState
         return new Vector2(MathF.Floor(screen.X) - AreaX + 0.5f, MathF.Floor(screen.Y) - AreaY + 0.5f);
     }
 
-    /// <summary>Composes the minimap rooms, floor polygons, outlines, and markers into an <see cref="OverlayLayer"/> pinned to the right edge inside the 96×64 minimap box.</summary>
+    /// <summary>Composes the minimap rooms, floor polygons, outlines, and markers into an <see cref="OverlayLayer"/> in the console's 320-column coordinates, inside the 96×64 minimap box.</summary>
     public void ComposeArea(OverlayLayer layer, IReadOnlyList<MinimapRoomData> rooms, int entered, Func<int, bool> isFlagOpen, string cursorAtlasId)
     {
         layer.Clear();
         if (Slide <= 0 || rooms.Count == 0) return;
-        layer.Pin(OverlayPin.Right);
         const float MinX = AreaX, MinY = AreaY, MaxX = AreaX + AreaWidth, MaxY = AreaY + AreaHeight;
         var offset = new Vector2(AreaX, AreaY);
 
@@ -209,7 +201,7 @@ public sealed class MinimapState
                 }
             }
 
-            if (room.Current) EmitLines(room.Lines, LineColour);
+            if (room.Current) EmitLines(room.Lines, CurrentRoomColour);
             EmitLines(room.Edges, EdgeColour);
             if (!room.Current) continue;
 
@@ -248,22 +240,23 @@ public sealed class MinimapState
         }
     }
 
-    /// <summary>Composes the minimap's additive border frame into an <see cref="OverlayLayer"/> pinned to the right edge.</summary>
+    /// <summary>Composes the minimap's additive border frame into an <see cref="OverlayLayer"/> in the console's 320-column coordinates, around the minimap box.</summary>
     public void ComposeFrame(OverlayLayer layer, bool hasRooms = true)
     {
         layer.Clear();
         if (Slide <= 0 || !hasRooms) return;
-        layer.Pin(OverlayPin.Right);
         var points = new[]
         {
             new Vector2(215.5f, 155.5f), new Vector2(313.5f, 155.5f),
             new Vector2(313.5f, 220.5f), new Vector2(215.5f, 220.5f), new Vector2(215.5f, 155.5f),
         };
-        layer.Polyline(points, FrameColours(), 1f);
+        var colours = FrameColours();
+        if (colours.Length == 0) return;
+        layer.Polyline(points, colours, 1f);
     }
 }
 
-/// <summary>Portable presenter driving <see cref="MinimapState"/> over two <see cref="IScreenOverlay"/> hosts (clipped area + right-pinned frame).</summary>
+/// <summary>Portable presenter driving <see cref="MinimapState"/> over two <see cref="IScreenOverlay"/> hosts (clipped area + frame).</summary>
 public sealed class MinimapPresenter
 {
     private readonly MinimapState _state = new();

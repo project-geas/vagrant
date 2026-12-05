@@ -306,9 +306,15 @@ public sealed class DialogueConversion
     {
         public readonly record struct Glyph(int X, int Y, int W, int H, int Advance);
         private readonly Dictionary<char, Glyph> _glyphs = new();
+        /// <summary>
+        /// The grid the glyphs stand on: a cell is <see cref="VagrantFieldController.PixelAspect"/> as wide as it is
+        /// high, so a glyph's square of screen pixels stands that many columns wide and that much shorter in rows.
+        /// </summary>
+        private readonly float _cellAspect;
 
-        public FontSheet(JsonObject definition)
+        public FontSheet(JsonObject definition, float cellAspect = 1f)
         {
+            _cellAspect = cellAspect;
             if (definition["glyphs"] is not JsonObject glyphs) return;
             foreach (var (key, node) in glyphs)
             {
@@ -320,6 +326,9 @@ public sealed class DialogueConversion
                     r[2]?.GetValue<int>() ?? Cell, r[3]?.GetValue<int>() ?? Cell, adv);
             }
         }
+
+        /// <summary>The glyph cell's height in rows, which is where a baseline stands from the cell's top.</summary>
+        public float CellHeight => Cell * _cellAspect;
 
         public float Measure(string text)
         {
@@ -343,7 +352,7 @@ public sealed class DialogueConversion
                 if (c == HairSpace) { cx += scale; continue; }
                 if (!_glyphs.TryGetValue(c, out var g)) { cx += 6f * scale; continue; }
                 if (c != ' ')
-                    layer.Sprite(atlasId, g.X, g.Y, g.W, g.H, cx, y, g.W * scale, g.H * scale, tint);
+                    layer.Sprite(atlasId, g.X, g.Y, g.W, g.H, cx, y, g.W * scale, g.H * scale * _cellAspect, tint);
                 cx += g.Advance * scale;
             }
         }

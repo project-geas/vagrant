@@ -76,7 +76,7 @@ public sealed class FieldPlayer
     /// <summary>Whether a step of an actor to a position would push into another character's body; null for none.</summary>
     public Func<IFieldActorBody, Vector3, bool>? Crowded;
 
-    /// <summary>Her pace: 1, or less with crippled legs or slowing, more quickened.</summary>
+    /// <summary>An actor's pace: 1, or less with crippled legs or slowing, more quickened.</summary>
     public float Pace = 1;
 
     /// <summary>Units a frame walking and running: Ashley's, or a character record's (bytes 0x25 and 0x27).</summary>

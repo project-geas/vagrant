@@ -14,12 +14,18 @@ namespace Wol.Games.Vagrant.Field;
 public sealed class HudLetteringLayout
 {
     private readonly int[] _widths, _columns, _kerning;
+    /// <summary>
+    /// The grid the glyphs stand on: a cell is <see cref="VagrantFieldController.PixelAspect"/> as wide as it is
+    /// high, so a glyph's pixels stand that many columns wide and that much shorter in rows.
+    /// </summary>
+    private readonly float _cellAspect;
 
-    public HudLetteringLayout(int[] widths, int[] columns, int[] kerning)
+    public HudLetteringLayout(int[] widths, int[] columns, int[] kerning, float cellAspect = 1f)
     {
         _widths = widths;
         _columns = columns;
         _kerning = kerning;
+        _cellAspect = cellAspect;
     }
 
     private const int SpaceAdvance = 4;
@@ -51,7 +57,7 @@ public sealed class HudLetteringLayout
             int width = _widths[c];
             if (width == 0) { if (text[k] == ' ') x += SpaceAdvance; continue; }
             int column = _columns[c];
-            layer.Sprite(atlasId, column & 0xFE, 76 + (column & 1) * 10, width, 10, x, y, width, 10, colour);
+            layer.Sprite(atlasId, column & 0xFE, 76 + (column & 1) * 10, width, 10, x, y, width, 10 * _cellAspect, colour);
             x += width - Kerning(text, k);
         }
         return x;
@@ -71,9 +77,17 @@ public sealed class HudLetteringLayout
         return width;
     }
 
-    /// <summary>How far a capital pulls the next capital toward it.</summary>
-    private int Kerning(string text, int k) =>
-        k + 1 < text.Length && text[k] is >= 'A' and <= 'Z' && text[k + 1] is >= 'A' and <= 'Z'
-            ? _kerning[(text[k] - 'A') * 26 + text[k + 1] - 'A']
-            : 0;
+    /// <summary>
+    /// How far a glyph pulls the next one toward it: a pair of capitals closes by the table's kerning, and a pair of
+    /// digits overlaps by a column, so the digits stand eight columns apart rather than nine (the footage's "16 / 16"
+    /// counts: the count's first digit at column 254 and its second at 262, the limit's at 278 and 286).
+    /// </summary>
+    private int Kerning(string text, int k)
+    {
+        if (k + 1 >= text.Length) return 0;
+        char a = text[k], b = text[k + 1];
+        if (a is >= 'A' and <= 'Z' && b is >= 'A' and <= 'Z') return _kerning[(a - 'A') * 26 + b - 'A'];
+        if (a is >= '0' and <= '9' && b is >= '0' and <= '9') return 1;
+        return 0;
+    }
 }

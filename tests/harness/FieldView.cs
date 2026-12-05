@@ -217,6 +217,9 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
     /// </summary>
     public const float PixelAspect = 2.3125f * 3 / 4 / 1.99f;
 
+    /// <summary>How wide a cell of the console's screen is shown for its height (14/15, the screen's own grid).</summary>
+    public const float GridPixelAspect = 14f / 15f;
+
     /// <summary>
     /// The lines of retail's 320 by 240 screen that the television shows. The field projects about line 112
     /// (BATTLE.PRG 0x8007A60C sets the GTE's screen offset to 160, 112) and its display shows 224 lines from the
@@ -242,13 +245,14 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
 
     public static Vector2 Unit(Vector2 size)
     {
-        float scale = Math.Min(size.X / (320 * PixelAspect), size.Y / VisibleLines);
-        return new Vector2(scale * PixelAspect, scale);
+        float scale = Math.Min(size.X / 320, size.Y / VisibleLines);
+        return new Vector2(scale, scale);
     }
 
     /// <summary>The render layer effects and rain are drawn on, so that they can be drawn over a picture laid over the room.</summary>
     public const uint EffectLayer = 1u << 19;
     private MinimapPresenter _minimap = null!;
+    private FieldHudPresenter _fieldHud = null!;
     /// <summary>Ashley's hit and magic points, carried from room to room once she has fought.</summary>
     private int _playerHp = -1, _playerMp = -1;
     private bool _playerDrawn;
@@ -375,20 +379,26 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
         Screen.AddChild(minimapArea);
         void PlaceMinimap()
         {
-            var (unit, offset) = Pin(Screen.Size, 2);
+            var (unit, offset) = Pin(Screen.Size, 1);
             minimapArea.Position = offset + new Vector2(MinimapState.AreaX, MinimapState.AreaY) * unit;
             minimapArea.Size = new Vector2(MinimapState.AreaWidth, MinimapState.AreaHeight) * unit;
         }
         Screen.Resized += PlaceMinimap;
         PlaceMinimap();
-        _minimap = new MinimapPresenter(minimapArea, minimapFrame, VisibleLines, PixelAspect);
+        _minimap = new MinimapPresenter(minimapArea, minimapFrame, VisibleLines, GridPixelAspect);
+        var fieldHudOverlay = new GodotScreenOverlay { Name = "FieldHud" };
+        if (_content.Has("hud_labels")) fieldHudOverlay.RegisterTexture("labels", _content.ScreenTexture("hud_labels", true));
+        if (_content.Has("hud_digits")) fieldHudOverlay.RegisterTexture("digits", _content.ScreenTextureIfAny("hud_digits")!);
+        Screen.AddChild(fieldHudOverlay);
+        _fieldHud = new FieldHudPresenter(fieldHudOverlay, VisibleLines, GridPixelAspect);
+        _fieldHud.Configure(_content.HudLettering);
         var systemOverlay = new GodotScreenOverlay { Name = "SystemBox" };
         Texture2D? labels = null;
         try { labels = _content.ScreenTexture("hud_labels", true); } catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException) { }
         if (_content.Has("system_font")) systemOverlay.RegisterFont("system", _content.BitmapFont("system_font"));
         if (labels != null) systemOverlay.RegisterTexture("labels", labels);
         Screen.AddChild(systemOverlay);
-        SystemBox = new SystemBoxPresenter(systemOverlay, VisibleLines, PixelAspect, () => systemOverlay.GetParent()?.MoveChild(systemOverlay, -1));
+        SystemBox = new SystemBoxPresenter(systemOverlay, VisibleLines, GridPixelAspect, () => systemOverlay.GetParent()?.MoveChild(systemOverlay, -1));
         // The field darkens behind MENUF's screens.
         _dim = new ColorRect { Name = "Dim", Color = new Color(0, 0, 0, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
         _dim.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -422,7 +432,8 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
         Font? itemSystemFont = _content.Has("system_font") ? _content.BitmapFont("system_font") : null;
         if (itemSystemFont != null) itemOverlay.RegisterFont("system", itemSystemFont);
         _menuItems = new ItemMenuController(itemOverlay, _previewStage, _content.HudLettering, hasItemDigits,
-            text => itemSystemFont?.GetStringSize(text, HorizontalAlignment.Left, -1, 12).X ?? text.Length * 6f);
+            text => itemSystemFont?.GetStringSize(text, HorizontalAlignment.Left, -1, 12).X ?? text.Length * 6f,
+            null, GridPixelAspect);
         _menuCards = CreateMemoryCard(itemLayer, _content, this);
         _menuSettings = new GameSettingsDialog
         {
@@ -447,9 +458,9 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
         BindMap("compass_needle", "hud_second_992_222");
         if (_content.Has("system_font")) mapOverlay.RegisterFont("system", _content.BitmapFont("system_font"));
         itemLayer.AddChild(mapOverlay);
-        var map = new MapCanvasController(mapOverlay, VisibleLines, PixelAspect, v => mapOverlay.Visible = v);
+        var map = new MapCanvasController(mapOverlay, VisibleLines, GridPixelAspect, v => mapOverlay.Visible = v);
         map.Configure(_content.Field, hasMapBg, _content.HudLettering);
-        _menu = new FieldMenuController(this, _menuOverlay, map, _content.HudLettering, VisibleLines, PixelAspect);
+        _menu = new FieldMenuController(this, _menuOverlay, map, _content.HudLettering, VisibleLines, GridPixelAspect);
         // Fades are the engine's, over the whole screen (room, HUD and windows), subtracting a grey (adding a white for
         // a white fade) in display values, as a PlayStation's do: a lit room keeps its strongest colour longest, so an
         // orange-lit cellar goes red on its way to black (retail footage).
@@ -1178,7 +1189,7 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
                 {
                     _messageFrames = 0;
                     _scriptBox = show.Box;
-                    SystemBox.Open((geometry.Height - 4) / Installation.DialogueConversion.LineHeight, (flags >> 8) & 15);
+                    SystemBox.Open((geometry.Height - 4) / Installation.DialogueConversion.LineHeight, (flags >> 8) & 15, show.Centered);
                     SystemBox.Text = show.Text.Text;
                     if (show.Awaited)
                     {
@@ -2496,6 +2507,12 @@ public partial class FieldView : Node3D, IScenePresentation, IFlowPresentation<E
         // It is put away with the HUD while an action plays (footage: Heal's and the Elixir's casting).
         if (_oddFrame) _minimap.Step30Hz();
         _minimap.Set(Controlled && HudShown && !_menu.Open && !_session.ShortcutOpen && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround, Gameplay.Yaw, Battle?.Drawn == true);
+        var fieldAshley = Battle?.Ashley;
+        _fieldHud.Set(
+            Controlled && HudShown && !_menu.Open && !_session.ShortcutOpen
+                && Battle?.Drawn != true && Battle?.Paused != true && Battle?.Hud?.Acting != true && !_lookAround,
+            fieldAshley?.Hp ?? 0, fieldAshley?.MaxHp ?? 0, fieldAshley?.Mp ?? 0, fieldAshley?.MaxMp ?? 0, fieldAshley?.Risk ?? 0,
+            fieldAshley?.Limbs);
     }
 
     private void StepEvent()

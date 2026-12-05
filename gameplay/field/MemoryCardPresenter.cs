@@ -86,8 +86,7 @@ public sealed class MemoryCardPresenter
             layer.Rect(0, 187 - i, 320, 1, new Rgba32(0, 0, 0, (byte)MathF.Round((1f - i * 0.25f) * 255f)));
         layer.Rect(0, 187, 320, 60, Black);
 
-        layer.Pin(OverlayPin.Left);
-        layer.Sprite("labels", 64, 145, 33, 7, 10, 181, 33, 7);
+        layer.Sprite("labels", 64, 145, 33, 7, 9, 181, 33, 7);
 
         if (CursorAt(state) is { } at)
         {
@@ -97,7 +96,6 @@ public sealed class MemoryCardPresenter
             layer.Sprite("cursor", 32, 48, 16, 16, at.X, at.Y, 16, 16, new Vector4(bright, bright, bright, 1f));
         }
 
-        layer.Pin(OverlayPin.Left);
         Print(layer, state.Message, 16, 192, White, systemFont);
     }
 

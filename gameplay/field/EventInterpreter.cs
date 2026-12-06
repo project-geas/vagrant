@@ -237,6 +237,8 @@ public sealed partial class EventInterpreter : FlowStateSchema<EventInterpreter,
         foreach (var receipt in _completions)
         {
             if (!runtime.Complete(receipt)) continue;
+            // A receipt the host and a polled condition may both finish (an animation wait) is done with either.
+            _waits.RemoveAll(wait => wait.Id == receipt);
             _hostWaits.Remove(receipt);
             if (_dialogueChoice == receipt) _dialogueChoice = null;
             if (_pendingResults is { } results && results.Receipt == receipt)

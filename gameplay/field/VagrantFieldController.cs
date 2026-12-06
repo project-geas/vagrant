@@ -1714,6 +1714,12 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
                 _events.WaitFor(receipt, () => Battle?.Scripted(actor.Id) != true);
                 return;
             }
+            // A held actor's clip does not advance, so it never ends: a wait for its animation also ends once a
+            // script holds it. Zone 10's opening scene holds character 3 from a thread 40 ticks after it starts;
+            // when the message before the next thread is dismissed at once, that hold lands while the next thread
+            // waits on the actor's clip, and the scene stopped there.
+            if (actorCmd is ActorWait animated && (animated.Activity & ActorActivity.Animating) != 0)
+                _events.WaitFor(receipt, () => actor.PoseHeld && (_field.ActorActivity(actor.Id) & animated.Activity & ~ActorActivity.Animating) == 0);
             var resolved = actorCmd with { Actor = actor.Id };
             if (command.PlaceActorOnFloor)
             {
@@ -2664,7 +2670,8 @@ public sealed class VagrantFieldController : IFieldHost, IFieldEventHost, IField
         {
             a.Flags = flags;
             a.Visible = (flags & 3) == 3;
-            _field.SetActorAnimationSpeed(a.Id, (flags & 4) != 0 ? 1f : 0f);
+            a.PoseHeld = (flags & 4) == 0;
+            _field.SetActorAnimationSpeed(a.Id, a.PoseHeld ? 0f : 1f);
             a.ShadowShown = (flags & 0x40) != 0;
             if ((weapon & 2) == 0) a.WeaponOut = (weapon & 1) != 0;
         }

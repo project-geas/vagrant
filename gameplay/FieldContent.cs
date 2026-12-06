@@ -935,12 +935,16 @@ public sealed class FieldContent : Wol.Games.Vagrant.Battle.IBattlePlannerRules
             _conversions[character] = (conversion, kept);
             return (kept, File.ReadAllBytes(cached + ".model"));
         }
-        var definition = conversion.Export();
+        // A new definition is read back from its text, as a kept one is, so that it reads the same: decoded numbers
+        // are integers, which convert to float only once parsed (a fresh rig's bone lengths threw where the cached
+        // rig's did not, which stopped the prologue's event at its first weapon trail on a first play).
+        string text = conversion.Export().ToJsonString();
+        var definition = JsonNode.Parse(text)!.AsObject();
         byte[] model = _backend.CompileModel(conversion.Model);
         if (cached != null)
         {
             Keep(cached + ".model", partial => System.IO.File.WriteAllBytes(partial, model));
-            Keep(cached + ".json", partial => System.IO.File.WriteAllText(partial, definition.ToJsonString()));
+            Keep(cached + ".json", partial => System.IO.File.WriteAllText(partial, text));
         }
         _conversions[character] = (conversion, definition);
         return (definition, model);

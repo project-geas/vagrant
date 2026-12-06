@@ -58,6 +58,8 @@ public class FieldActor : IBattleActor, IEffectActor
     public string MoveClip = "";
     public int MoveFrame;
     public int Flags;
+    /// <summary>Whether its script holds it: flags last set with bit 2 clear, so its animation does not advance.</summary>
+    public bool PoseHeld;
 
     public Vector3? LookPointValue;
     public FieldActor? LookTargetActor;

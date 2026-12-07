@@ -233,7 +233,7 @@ class DesktopRelease:
                         raise RuntimeError("Each matching SDK must be provided exactly once")
                     if release.setdefault("commit", commit) != commit:
                         raise RuntimeError("Engine SDK commits do not match")
-                    source_release = manifest.get("release", "https://github.com/RakuenSoftware/wol-engine/releases/tag/runtime-" + commit)
+                    source_release = manifest.get("release", "https://github.com/RakuenSoftware/wol-engine-release/releases/tag/runtime-" + commit)
                     allowed_releases = {
                         "https://github.com/RakuenSoftware/" + repository + "/releases/tag/" + prefix + commit
                         for repository, prefixes in (("wol-engine", ("runtime-", "resources-")), ("wol-engine-release", ("runtime-",)))

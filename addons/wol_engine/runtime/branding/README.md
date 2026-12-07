@@ -1,8 +1,7 @@
 # WoL engine branding
 
-These are the existing WoL shield/sword emblem and startup artwork previously
-used by Xeno, based on RakuenSoftware/X's original `icon.svg`. The shared engine
-owns the runtime copies so source and binary SDK consumers use the same assets.
+These are the shared WoL Engine v1 shield/sword emblem and startup artwork.
+The shared engine owns the runtime copies so source and binary SDK consumers use the same assets.
 The PNGs are deliberately retained: Godot reads the boot image before scripts
 or imported resources are available.
 

@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <WolEngineSNESConfiguration Condition="'$(Configuration)' == 'Debug'">Debug</WolEngineSNESConfiguration>
+    <WolEngineSNESConfiguration Condition="'$(Configuration)' != 'Debug'">Release</WolEngineSNESConfiguration>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="WolEngine.SNES">
+      <HintPath>$(MSBuildThisFileDirectory)$(WolEngineSNESConfiguration)/WolEngine.SNES.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

@@ -302,7 +302,7 @@ public sealed class FieldPlayer
         if (_floor(front) is { } ahead)
         {
             float rise = position.Y - ahead;
-            if (rise is > StepHeight and <= 256 && !_stairs(front))
+            if (rise is > StepHeight and <= 256 && !(_stairs(front) && _stairs(position)))
             {
                 if (++_push >= 8 && Climb(position, ahead, direction)) return;
             }
@@ -311,15 +311,18 @@ public sealed class FieldPlayer
             if (drop >= 256 && ++_edge < 8) return;
             if (drop < 256) _edge = 0;
         }
-        for (int pass = 0; pass < 2 && motion != Vector3.Zero; pass++)
+        var original = motion;
+        for (int pass = 0; pass < 3 && motion != Vector3.Zero; pass++)
         {
             var next = position + motion;
             bool blockedX = false, blockedZ = false;
+            var push = Vector3.Zero;
             for (int i = 0; i < 8; i++)
             {
                 float angle = i * MathF.PI / 4;
                 var offset = new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle)) * Radius;
                 if (!Wall(next + offset, next)) continue;
+                push -= new Vector3(MathF.Cos(angle), 0, MathF.Sin(angle));
                 if (Math.Abs(offset.X) > 1 && Math.Sign(offset.X) == Math.Sign(motion.X)) blockedX = true;
                 if (Math.Abs(offset.Z) > 1 && Math.Sign(offset.Z) == Math.Sign(motion.Z)) blockedZ = true;
             }
@@ -333,6 +336,12 @@ public sealed class FieldPlayer
             if (!blockedX && !blockedZ) { _actor.Position = next with { Y = position.Y }; return; }
             if (blockedX) motion.X = 0;
             if (blockedZ) motion.Z = 0;
+            if (motion.LengthSquared() < 0.25f && pass == 0 && push.LengthSquared() > 0.01f)
+            {
+                var n = Normalize(push);
+                var slide = original - Vector3.Dot(original, n) * n;
+                if (slide.LengthSquared() > 0.25f) motion = slide;
+            }
         }
     }
 

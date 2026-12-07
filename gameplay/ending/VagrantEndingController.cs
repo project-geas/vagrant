@@ -63,7 +63,7 @@ public sealed class VagrantEndingController : IDisposable
             host.StopPs1XaAudio,
             () => host.Ps1XaPlaying,
             () => host.IsActionPressed("ps_start"),
-            null,
+            CreateAnyButtonEdge(host),
             score, mapPercent, titles, clearSave, sound, onFinished,
             startIsLevel: true)
     { }
@@ -104,6 +104,20 @@ public sealed class VagrantEndingController : IDisposable
         _session = new EndingSession(_canvas, _screenHost);
         _session.Load(content.Read("ENDING/ENDING.PRG"), content.Read("SLUS_010.40"), n => content.Read($"ENDING/ILLUST{n:d2}.BIN"));
         startMusic();
+    }
+
+    private static Func<bool> CreateAnyButtonEdge(IGameHost host)
+    {
+        bool prev = false;
+        return () =>
+        {
+            bool down = host.IsActionPressed("ps_circle") || host.IsActionPressed("ps_cross")
+                || host.IsActionPressed("ps_start") || host.IsActionPressed("ps_square")
+                || host.IsActionPressed("ps_triangle");
+            bool edge = down && !prev;
+            prev = down;
+            return edge;
+        };
     }
 
     public void Process(double delta)

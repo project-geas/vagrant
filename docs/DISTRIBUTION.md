@@ -11,7 +11,7 @@ Project Vagrant includes the compiled wol-engine dependency in Git at
 `addons/wol_engine`. This is an ordinary vendored directory, not a submodule.
 A fresh clone contains the managed DLLs, native libraries, matching Godot API
 DLLs and runtime resources for every target: the three desktop targets and the
-two phone targets. CI does not download anything from private wol-engine and
+two phone targets. CI does not download anything from wol-engine-release and
 needs no engine access token.
 
 `WolEngine.dll` contains managed .NET code. Native GDExtensions are `.so` on
@@ -32,7 +32,7 @@ SDK. Managed and native binary bytes are copied unchanged. Vendored text file
 line endings are normalized to LF, and C# resource stubs contain one newline.
 
 The current SDK is the public `RakuenSoftware/wol-engine-release` release
-`runtime-97864a266c0857cccdbc4296ea3bdb240682887e`, built from the engine
+`runtime-19ace5f03d68a05f96dcd37c91bd6d0ed7fd5795`, built from the engine
 commit of the same name. Native Linux, Windows and universal macOS CI compiled
 and qualified each SDK from that exact engine tag. A separate job independently
 audited every SDK before publication. Each archive and every member file has a
